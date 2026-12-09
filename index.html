@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="theme-color" content="#071129" />
+    <meta
+      name="description"
+      content="IX Souls — атмосферное приключение маленького кота. От городских крыш до тихого леса и обратно к свету."
+    />
+    <link rel="icon" href="./public/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./public/manifest.webmanifest" />
+    <link rel="stylesheet" href="./src/style.css" />
+    <title>IX Souls — Дорога к свету</title>
+  </head>
+  <body>
+    <main id="game" aria-label="IX Souls — игра про кота">
+      <canvas
+        id="scene"
+        aria-label="Игровой мир. Стрелки или A и D — идти, пробел — прыгать, E — взаимодействовать."
+      ></canvas>
+      <div class="shade"></div>
+      <header class="topbar">
+        <a class="wordmark" href="./" aria-label="IX Souls, главное меню"
+          ><span class="mark">IX</span><span>SOULS</span></a
+        >
+        <div id="journey" class="journey" hidden>
+          <span id="chapter">Над городом</span><span class="separator"></span
+          ><span id="memories">0 / 15</span
+          ><svg width="15" height="18" viewBox="0 0 15 18" fill="none">
+            <path
+              d="M7.5 1C6 5 2 7 2 11a5.5 5.5 0 0 0 11 0C13 7 9 5 7.5 1Z"
+              stroke="currentColor"
+            />
+          </svg>
+        </div>
+        <nav class="tools" aria-label="Настройки игры">
+          <button
+            id="sound"
+            class="icon-button"
+            aria-label="Включить звук"
+            title="Звук (M)"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M11 5 6 9H3v6h3l5 4V5ZM15 8c2 2 2 6 0 8m3-11c4 4 4 10 0 14"
+              />
+              <path class="mute-slash" d="m3 3 18 18" />
+            </svg>
+          </button>
+          <button
+            id="fullscreen"
+            class="icon-button"
+            aria-label="Полный экран"
+            title="Полный экран (F)"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />
+            </svg>
+          </button>
+          <button
+            id="pause"
+            class="icon-button"
+            aria-label="Пауза"
+            title="Пауза (Esc)"
+            hidden
+          >
+            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg>
+          </button>
+        </nav>
+      </header>
+      <section id="intro" class="intro">
+        <p class="menu-prelude">пока город спит</p>
+        <h1>IX SOULS</h1>
+        <p class="menu-subtitle">Дорога к тёплому окну</p>
+        <div class="start-row">
+          <button id="start" class="menu-choice">
+            <span class="choice-rule" aria-hidden="true"></span>Разбудить кота</button
+          ><button id="continue" class="menu-choice secondary" hidden>
+            Продолжить путь
+          </button>
+        </div>
+      </section>
+      <footer id="intro-footer" class="intro-footer">
+        <span>На крышах тихо</span>
+        <div class="keyboard-help">
+          <span><kbd>A</kbd><kbd>D</kbd> идти</span
+          ><span><kbd>Shift</kbd> ускориться</span>
+        </div>
+        <span class="footer-chapter">Бета 0.3 · 8 глав</span>
+      </footer>
+      <div id="hint" class="hint" role="status" hidden></div>
+      <div id="notice" class="notice" role="status"></div>
+      <div id="chapter-card" class="chapter-card" aria-live="polite">
+        <span id="chapter-number"></span>
+        <h2 id="chapter-title"></h2>
+        <p id="chapter-description"></p>
+      </div>
+      <div id="route" class="route" hidden><span id="route-fill"></span></div>
+      <div id="touch" class="touch-controls" hidden>
+        <div class="touch-move">
+          <button data-control="left" aria-label="Идти влево">
+            <svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7" /></svg></button
+          ><button data-control="right" aria-label="Идти вправо">
+            <svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7" /></svg>
+          </button>
+          <button
+            data-control="run"
+            class="small-touch sprint-touch"
+            aria-label="Переключить бег"
+            aria-pressed="false"
+            title="Переключить бег"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="m4 6 6 6-6 6m9-12 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+        <div class="touch-actions">
+          <button
+            data-control="down"
+            class="small-touch drop-touch"
+            aria-label="Отпустить край"
+            hidden
+          >
+            <svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
+          </button>
+          <button
+            data-control="interact"
+            class="small-touch"
+            aria-label="Взаимодействовать или мяукнуть"
+          >
+            <svg viewBox="0 0 24 24">
+              <path d="M5 10 4 4l6 3h4l6-3-1 6c5 11-19 11-14 0Z" />
+              <path d="M8 12h.01M16 12h.01m-5 4h2" />
+            </svg></button
+          ><button data-control="jump" aria-label="Прыгнуть">
+            <svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+          </button>
+        </div>
+      </div>
+      <section id="pause-panel" class="modal" hidden>
+        <div class="modal-content">
+          <p class="eyebrow">Мир подождёт</p>
+          <h2>Тихая пауза.</h2>
+          <button id="resume" class="primary">Продолжить <span>→</span></button
+          ><button id="restart-checkpoint" class="text-button">
+            К последнему фонарю</button
+          ><button id="to-menu" class="text-button">В главное меню</button>
+          <p class="pause-help">
+            A / D — идти · Shift — ускориться · Ctrl — тихий шаг<br />Пробел —
+            прыгнуть / подтянуться<br />S / ↓ — отпустить край · E — действие ·
+            M — звук
+          </p>
+        </div>
+      </section>
+      <section id="ending" class="modal" hidden>
+        <div class="modal-content">
+          <p class="eyebrow">Дом — там, где тебя ждут</p>
+          <h2>Ты принёс<br /><em>свет домой.</em></h2>
+          <p id="ending-copy"></p>
+          <button id="again" class="primary">
+            Ещё одно путешествие <span>↗</span>
+          </button>
+          <p class="ending-note">Спасибо, что прошёл этот путь.</p>
+        </div>
+      </section>
+      <div id="rotate" class="rotate">
+        <svg viewBox="0 0 60 60">
+          <rect x="12" y="7" width="26" height="44" rx="4" />
+          <path d="M45 15c12 13 6 28-4 32m2-9-2 9 9 1" />
+        </svg>
+        <p>Миру нужно чуть больше места.</p>
+        <span>Поверни телефон горизонтально</span>
+      </div>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
