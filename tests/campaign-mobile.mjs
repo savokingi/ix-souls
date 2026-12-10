@@ -42,6 +42,17 @@ try{
   assert.equal((await state()).stage,0);assert.ok((await state()).grounded);
   await page.setViewportSize({width:390,height:844});assert.ok(await page.locator('#rotate').isVisible());
 
+  const narrow=await browser.newPage({viewport:{width:599,height:793},hasTouch:false});
+  narrow.on('pageerror',e=>errors.push(e.message));await narrow.goto(base);
+  await narrow.waitForFunction(()=>window.ixSouls);
+  assert.equal(await narrow.locator('#rotate').isVisible(),false,'desktop windows do not require phone rotation');
+  await narrow.click('#start');await narrow.waitForFunction(()=>window.ixSouls.state.mode==='playing');
+  assert.equal(await narrow.locator('#pause').isVisible(),true);
+  const narrowJourney=await narrow.locator('#journey').boundingBox(),narrowTools=await narrow.locator('.tools').boundingBox();
+  assert.ok(narrowJourney.x+narrowJourney.width<=narrowTools.x,'HUD and settings do not overlap');
+  await narrow.screenshot({path:'docs/campaign-narrow-desktop.png'});
+  await narrow.close();
+
   // Exercise the real service-worker precache even though local development
   // deliberately doesn't register it automatically.
   const offline=await browser.newContext(),op=await offline.newPage();
