@@ -1,15 +1,15 @@
-const VERSION = "ix-souls-beta-5-campaign";
+const VERSION = "ix-souls-beta-5-1-campaign";
 const FILES = [
   "./",
   "./index.html",
-  "./src/style.css",
-  "./src/main.js",
+  "./src/style.css?v=0.5.1",
+  "./src/main.js?v=0.5.1",
   "./src/game.js",
   "./src/campaign.js",
   "./src/campaign-save.js",
   "./src/campaign-shell.js",
   "./src/campaign-world.js",
-  "./src/campaign.css",
+  "./src/campaign.css?v=0.5.1",
   "./src/adventure.js",
   "./src/adventure-art.js",
   "./src/legacy.js",
