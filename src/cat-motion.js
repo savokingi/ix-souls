@@ -908,6 +908,9 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   shoulder.y += 15.8 * stretch;
   head.x += 10.1 * stretch;
   head.y += 18.5 * stretch;
+  const crouch=clamp(p.crouch||0,0,1)*(1-sleep)*(1-sit);
+  hips.y+=crouch*4.5;shoulder.y+=crouch*8;head.y+=crouch*8.5;
+  head.y+=Math.min(1,p.tug||0)*3;
   if (rig.turn) {
     // At a head-on pivot, the shoulders sit above the lowered pelvis.
     // This preserves the depth of the chest as the projected spine foreshortens.

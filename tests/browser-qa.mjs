@@ -13,7 +13,8 @@ page.on("console", (m) => {
 });
 const state = () => page.evaluate(() => window.ixSouls.state);
 try {
-  await page.goto("http://localhost:4173");
+  await page.goto("http://localhost:4173/?legacy");
+  await page.waitForFunction(() => window.ixSouls);
   await page.waitForFunction(() => window.ixSouls);
   await page.screenshot({ path: "docs/menu-desktop.png" });
   await page.click("#start");
@@ -135,7 +136,8 @@ try {
   });
   const p = await mobile.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4173");
+  await p.goto("http://localhost:4173/?legacy");
+  await p.waitForFunction(() => window.ixSouls);
   await p.click("#start");
   await p.waitForFunction(() => window.ixSouls.state.mode === "playing");
   assert.equal(await p.locator("#touch").isVisible(), true);

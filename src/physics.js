@@ -131,6 +131,7 @@ function stepFreeMovement(p, input, move, dt, platforms, switches, result) {
   // Solid building/land edges stop the body instead of letting it disappear into a cliff.
   for (const s of platforms) {
     if (!isActive(s, switches)) continue;
+    if (s.oneWay) continue;
     const bottom = s.type === "wood" || s.type === "bridge" ? s.y + 18 : 1200;
     if (p.y <= s.y + 5 || p.y - 46 >= bottom) continue;
     if (oldX + BODY_HALF_WIDTH <= s.x && p.x + BODY_HALF_WIDTH > s.x) {

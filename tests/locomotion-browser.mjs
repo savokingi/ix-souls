@@ -7,7 +7,8 @@ try {
     }),
     errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("http://localhost:4173");
+  await page.goto("http://localhost:4173/?legacy");
+  await page.waitForFunction(() => window.ixSouls);
   await page.click("#start");
   assert.equal(
     (await page.evaluate(() => window.ixSouls.state)).mode,
@@ -48,6 +49,7 @@ try {
   assert.equal(s.y, 510);
   // The same short jump can be released instead of climbed.
   await page.reload();
+  await page.waitForFunction(() => window.ixSouls);
   await page.click("#start");
   await page.waitForFunction(() => window.ixSouls.state.mode === "playing");
   await page.keyboard.down("d");
@@ -73,7 +75,8 @@ try {
   });
   const p = await mobile.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:4173");
+  await p.goto("http://localhost:4173/?legacy");
+  await p.waitForFunction(() => window.ixSouls);
   await p.click("#start");
   await p.waitForFunction(() => window.ixSouls.state.mode === "playing");
   await p.locator('[data-control="run"]').tap();

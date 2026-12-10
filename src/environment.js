@@ -3,7 +3,7 @@ import { random } from "./math.js";
 const FACTORS = [0.09, 0.18, 0.32, 0.49, 0.68, 0.91];
 const CHUNK = 640;
 const HEIGHT = 900;
-const ZONES = ["canal", "garden", "cave", "observatory", "home"];
+const ZONES = ["canal", "garden", "cave", "observatory", "home", "harbor", "station"];
 const HORIZON = [440, 482, 533, 586, 635, 779];
 const TILE_BOUNDS = [
   [[270, 510], [300, 508], [310, 558], [584, 900], [558, 696], [713, 845]],
@@ -11,6 +11,8 @@ const TILE_BOUNDS = [
   [[0, 478], [0, 363], [380, 603], [584, 900], [550, 675], [716, 810]],
   [[285, 510], [327, 552], [378, 603], [438, 620], [634, 900], [706, 845]],
   [[285, 510], [327, 552], [378, 603], [466, 619], [634, 900], [706, 845]],
+  [[347, 455], [349, 496], [375, 900], [226, 654], [477, 660], [762, 817]],
+  [[288, 509], [329, 551], [375, 561], [367, 633], [511, 834], [784, 822]],
 ];
 const PI = Math.PI;
 
@@ -502,6 +504,395 @@ function mountain(c, index, r, tile, home = false) {
   if (index === 5) for (let i = 0; i < 21; i++) reed(c, r() * CHUNK, y + r() * 63, 16 + r() * 47, r);
 }
 
+function seaTexture(c, y, r) {
+  c.fillStyle = gradient(c, y, HEIGHT, "#465e6a", "#142530");
+  c.fillRect(0, y, CHUNK, HEIGHT - y);
+  for (let i = 0; i < 430; i++) {
+    const depth = r() ** 2 * (HEIGHT - y);
+    const x = r() * CHUNK;
+    const length = 4 + r() * (16 + depth * 0.21);
+    const color = i % 7 === 0 ? "#a5b8b057" : i % 3 === 0 ? "#76919c39" : "#1d384b60";
+    line(c, color, 0.65 + depth * 0.004, x, y + depth, x + length * 0.72, y + depth - 1, x + length, y + depth);
+  }
+  line(c, "#a9b8b437", 1, 0, y + 1, CHUNK, y + 1);
+}
+
+function seaStack(c, x, y, width, height, r) {
+  const top = y - height;
+  const edge = [
+    x, y + 3, x + width * 0.13, y - height * 0.17, x + width * 0.22, top + height * 0.39,
+    x + width * 0.44, top, x + width * 0.62, top + height * 0.17, x + width * 0.77, y - height * 0.35,
+    x + width * 0.90, y - height * 0.11, x + width, y + 3,
+  ];
+  c.save();
+  polygon(c, gradient(c, top, y + 3, "#536a74", "#2d4a57"), ...edge);
+  c.clip();
+  for (let i = 0; i < 7; i++) {
+    const xx = x + 7 + i * (width - 13) / 7;
+    const shift = r() * 18;
+    line(c, i % 2 ? "#96a6a338" : "#1c364567", 1 + r() * 2, xx + shift, top, xx, y);
+  }
+  for (let i = 0; i < 18; i++) {
+    const xx = x + r() * width;
+    const yy = top + r() * height;
+    line(c, "#8ca2a33b", 0.8, xx, yy, xx + 2 + r() * 9, yy + 2);
+  }
+  c.restore();
+  line(c, "#a4b9b456", 1, x - 5, y + 3, x + width * 0.39, y + 4, x + width * 0.63, y + 2, x + width + 9, y + 3);
+}
+
+function lighthouse(c, x, base, r) {
+  const top = base - 235;
+  const lightY = top - 8;
+  const glow = c.createRadialGradient(x, lightY, 2, x, lightY, 81);
+  glow.addColorStop(0, "#ffda8f75");
+  glow.addColorStop(1, "#eebd7300");
+  disk(c, glow, x, lightY, 81, 55);
+  const beam = c.createLinearGradient(x, lightY, x + 401, lightY - 38);
+  beam.addColorStop(0, "#ffe4a745");
+  beam.addColorStop(1, "#ffe4a700");
+  polygon(c, beam, x + 7, lightY - 5, x + 401, lightY - 57, x + 401, lightY - 16, x + 7, lightY + 4);
+  const face = c.createLinearGradient(x - 34, 0, x + 34, 0);
+  face.addColorStop(0, "#4e6469");
+  face.addColorStop(0.34, "#abb1a6");
+  face.addColorStop(0.61, "#859397");
+  face.addColorStop(1, "#394952");
+  c.save();
+  polygon(c, face, x - 19, top + 8, x + 20, top + 8, x + 33, base, x - 35, base);
+  c.clip();
+  for (const y of [top + 35, top + 127]) {
+    const band = c.createLinearGradient(x - 30, 0, x + 30, 0);
+    band.addColorStop(0, "#4c4149");
+    band.addColorStop(0.43, "#8c6963");
+    band.addColorStop(1, "#54454d");
+    c.fillStyle = band;
+    c.fillRect(x - 36, y, 72, 31);
+  }
+  for (let y = top + 12; y < base; y += 9) {
+    line(c, "#253b4654", 1, x - 36, y, x + 36, y);
+    for (let i = 0; i < 5; i++) {
+      const xx = x - 36 + r() * 72;
+      line(c, "#c3c4b335", 0.7, xx, y + 2, xx + 2 + r() * 9, y + 2);
+    }
+  }
+  c.restore();
+  for (const y of [top + 81, top + 165, base - 30]) {
+    c.fillStyle = "#182932";
+    c.fillRect(x - 5, y, 11, 17);
+    c.fillStyle = "#d8aa6a";
+    c.fillRect(x - 2, y + 3, 5, 11);
+    line(c, "#364650", 1, x - 4, y + 8, x + 6, y + 8);
+  }
+  c.fillStyle = "#263a42";
+  c.fillRect(x - 31, top + 7, 62, 7);
+  line(c, "#9daca3", 1.4, x - 29, top - 3, x + 29, top - 3);
+  for (let i = -29; i <= 30; i += 7) line(c, "#718a8e", 1, x + i, top - 3, x + i, top + 8);
+  c.fillStyle = gradient(c, top - 23, top + 7, "#b28552", "#ffd688");
+  c.fillRect(x - 17, top - 23, 34, 29);
+  disk(c, "#fff0b1", x, lightY, 6, 8);
+  for (let i = -18; i <= 18; i += 9) line(c, "#3d3f43", 2, x + i, top - 23, x + i, top + 7);
+  polygon(c, "#273943", x - 24, top - 22, x - 20, top - 28, x, top - 40, x + 20, top - 28, x + 24, top - 22);
+  line(c, "#9faaa3", 1.4, x - 22, top - 24, x, top - 38, x + 20, top - 26);
+  line(c, "#697c7e", 1.5, x, top - 40, x, top - 52);
+  disk(c, "#a5a491", x, top - 51, 2.4);
+}
+
+function fishingBoat(c, x, y, w, r) {
+  disk(c, "#152b3768", x + w * 0.46, y + 14, w * 0.60, 7);
+  polygon(c, gradient(c, y - 10, y + 17, "#6e7774", "#293b47"),
+    x, y - 7, x + w * 0.38, y - 3, x + w * 0.74, y - 6, x + w, y - 13, x + w * 0.87, y + 9, x + w * 0.72, y + 16, x + 14, y + 13);
+  line(c, "#9ca59a", 1.6, x, y - 7, x + w * 0.38, y - 3, x + w * 0.74, y - 6, x + w, y - 13);
+  line(c, "#8b6860", 2, x + 9, y + 5, x + w * 0.80, y + 5, x + w - 7, y - 5);
+  const cabin = x + w * 0.35;
+  polygon(c, "#626e71", cabin - 14, y - 27, cabin + 21, y - 29, cabin + 32, y - 8, cabin - 14, y - 5);
+  line(c, "#293745", 3, cabin - 17, y - 28, cabin + 23, y - 30);
+  for (let i = 0; i < 3; i++) {
+    c.fillStyle = i === 1 ? "#be9c69" : "#304a56";
+    c.fillRect(cabin - 9 + i * 10, y - 23, 8, 8);
+  }
+  line(c, "#738581", 2.3, cabin + 1, y - 30, cabin - 1, y - 100);
+  line(c, "#74868495", 0.8, x + 8, y - 8, cabin - 1, y - 96, x + w - 4, y - 12);
+  line(c, "#68787a", 1.7, cabin - 25, y - 59, cabin + 19, y - 65);
+  polygon(c, "#927265", cabin, y - 96, cabin + 16, y - 95, cabin + 13, y - 89, cabin, y - 91);
+  for (let i = 0; i < 19; i++) {
+    const dx = 5 + r() * (w - 14);
+    line(c, i % 2 ? "#94aa9e44" : "#122c3b4a", 1, x + dx, y + 17 + i * 1.9, x + dx + 8 + r() * 18, y + 17 + i * 1.9);
+  }
+}
+
+function harbor(c, index, r, tile) {
+  if (index < 2) {
+    const y = index === 0 ? 420 : 430;
+    const start = index === 0 ? 255 : 94 + r() * 135;
+    const width = index === 0 ? 322 : 345;
+    const coast = [start, y];
+    for (let dx = 13; dx < width; dx += 15) {
+      const rise = Math.sin(dx / width * PI) ** 1.4;
+      coast.push(start + dx, y - rise * (22 + r() * (index === 0 ? 28 : 49)));
+    }
+    coast.push(start + width, y);
+    polygon(c, gradient(c, y - 79, y + 7, index === 0 ? "#556875" : "#4a616d", "#617880"),
+      ...coast, start + width, y + 7, start, y + 7);
+    return;
+  }
+  if (index === 2) {
+    seaTexture(c, 429, r);
+    const start = 65 + r() * 96;
+    seaStack(c, start, 492, 115 + r() * 53, 38 + r() * 42, r);
+    seaStack(c, start + 113, 516, 94 + r() * 63, 23 + r() * 29, r);
+    if (tile % 2 === 0) seaStack(c, 463, 506, 127, 42, r);
+    return;
+  }
+  if (index === 3 && tile === 15) {
+    polygon(c, gradient(c, 500, 618, "#4c555a", "#233b49"),
+      0, 598, 19, 568, 63, 559, 109, 528, 153, 525, 175, 548, 236, 557, 287, 582, 348, 598, 310, 617, 0, 617);
+    stone(c, 34, 549, 181, 56, r, "#465862");
+    stone(c, 57, 535, 145, 17, r, "#576a70");
+    lighthouse(c, 126, 535, r);
+    return;
+  }
+  if (index === 3) {
+    const shore = tile % 2 === 0;
+    if (shore) {
+      const start = 107 + r() * 42;
+      stone(c, start, 530, 267, 66, r, "#395461");
+      c.fillStyle = "#62787c";
+      c.fillRect(start - 4, 527, 275, 5);
+      for (let x = start + 11; x < start + 263; x += 27) {
+        line(c, "#263e48", 2, x, 529, x, 514);
+      }
+      line(c, "#4d656c", 1.5, start + 9, 514, start + 257, 514);
+    }
+    return;
+  }
+  if (index === 4) {
+    const berth = tile % 2 === 0 ? 31 : 271;
+    const y = 588;
+    for (let i = 0; i < 28; i++) {
+      const x = berth - 19 + r() * 258;
+      line(c, "#8faca64b", 1.1, x, y + 4 + i * 2.5, x + 9 + r() * 28, y + 4 + i * 2.5);
+    }
+    fishingBoat(c, berth + 20, y - 6, 161, r);
+    const dock = tile % 2 === 0 ? 261 : 14;
+    for (let x = dock + 5; x < dock + 303; x += 67) {
+      c.fillStyle = "#303b41";
+      c.fillRect(x, y + 5, 10, 65);
+      line(c, "#6f7975", 1.3, x + 1, y + 9, x + 1, y + 58);
+      line(c, "#253841", 4, x + 6, y + 45, x + 62, y + 19);
+    }
+    polygon(c, "#655c55", dock - 8, y, dock + 306, y, dock + 314, y + 13, dock - 3, y + 13);
+    c.fillStyle = "#373e42";
+    c.fillRect(dock - 3, y + 13, 317, 6);
+    for (let x = dock; x < dock + 306; x += 13 + r() * 4) {
+      line(c, "#9d8b744f", 0.8, x, y + 1, x + 4, y + 12);
+      disk(c, "#282f36", x + 1, y + 5, 0.9);
+    }
+    const rack = dock + 108;
+    line(c, "#676a60", 3, rack, y + 3, rack, y - 53, rack + 62, y - 53, rack + 62, y + 2);
+    c.save();
+    polygon(c, "#34464a80", rack, y - 53, rack + 62, y - 53, rack + 49, y - 11, rack + 19, y - 8);
+    c.clip();
+    for (let i = -35; i <= 69; i += 7) {
+      line(c, "#9a907d77", 0.8, rack + i, y - 54, rack + i + 37, y - 5);
+      line(c, "#9a907d77", 0.8, rack + i, y - 54, rack + i - 37, y - 5);
+    }
+    c.restore();
+    return;
+  }
+  for (let x = 29; x < CHUNK; x += 106 + r() * 52) {
+    const y = 794 + r() * 21;
+    line(c, "#222f3b", 7, x, y, x - 5, y - 23);
+    line(c, "#6c766c", 2, x - 6, y - 22, x - 2, y - 21);
+    line(c, "#4e5e5e", 1.3, x - 4, y - 18, x + 21, y - 10, x + 39, y - 12);
+  }
+}
+
+function clockFace(c, x, y) {
+  disk(c, "#20313a", x, y, 26);
+  disk(c, "#ad9874", x, y, 23);
+  disk(c, gradient(c, y - 20, y + 20, "#d5c4a0", "#8d8677"), x, y, 20);
+  for (let i = 0; i < 12; i++) {
+    const angle = i * PI / 6;
+    const dx = Math.sin(angle), dy = Math.cos(angle);
+    line(c, "#45423f", i % 3 === 0 ? 2 : 1, x + dx * 14, y + dy * 14, x + dx * 18, y + dy * 18);
+  }
+  line(c, "#3c3b3b", 2, x + 9, y - 11, x, y, x - 9, y - 4);
+  disk(c, "#3c3b3b", x, y, 2.5);
+}
+
+function stationWindow(c, x, top, w, h, light) {
+  c.beginPath();
+  c.moveTo(x, top + h);
+  c.lineTo(x, top + w * 0.55);
+  c.quadraticCurveTo(x + w * 0.10, top + 2, x + w * 0.5, top);
+  c.quadraticCurveTo(x + w * 0.90, top + 2, x + w, top + w * 0.55);
+  c.lineTo(x + w, top + h);
+  c.closePath();
+  c.fillStyle = gradient(c, top, top + h, light ? "#796555" : "#52616d", light ? "#c39a68" : "#304451");
+  c.fill();
+  c.strokeStyle = "#29343f";
+  c.lineWidth = 3;
+  c.stroke();
+  line(c, "#333c43", 2, x + w / 2, top + 1, x + w / 2, top + h);
+  line(c, "#39434b", 1.6, x, top + h * 0.43, x + w, top + h * 0.43);
+  line(c, "#39434b", 1.6, x, top + h * 0.73, x + w, top + h * 0.73);
+}
+
+function trainHall(c, x, y, r) {
+  stone(c, x - 68, y - 95, 443, 132, r, "#4b4c56");
+  for (let i = 0; i < 7; i++) {
+    const xx = x - 55 + i * 61;
+    stationWindow(c, xx, y - 85, 32, 90, i % 3 !== 2);
+    c.fillStyle = "#6b6365";
+    c.fillRect(xx - 7, y - 92, 3, 102);
+  }
+  const span = 318;
+  const rise = 123;
+  const roof = (xx) => y - 28 - Math.sqrt(Math.max(0, 1 - ((xx - x - span / 2) / (span / 2)) ** 2)) * rise;
+  const outline = [];
+  for (let i = 0; i <= 30; i++) {
+    const xx = x + (i * span) / 30;
+    outline.push(xx, roof(xx));
+  }
+  polygon(c, gradient(c, y - rise - 30, y + 22, "#657582", "#354653"), ...outline, x + span, y + 19, x, y + 19);
+  c.save();
+  c.clip();
+  for (let i = 0; i <= 24; i++) {
+    const xx = x + i * 13.25;
+    line(c, "#8e9da286", 1, xx, roof(xx), xx + 2, y + 19);
+    if (i % 3 === 0) line(c, "#2c3c49", 3, xx, roof(xx), xx, y + 19);
+  }
+  for (let yy = y - 132; yy < y + 20; yy += 16) line(c, "#293a49a3", 1.2, x, yy, x + span, yy);
+  for (let i = 1; i < 13; i++) {
+    const xx = x + 25 * i;
+    line(c, "#73818a8f", 0.85, xx, y - 40, xx + 17, y - 61);
+  }
+  c.restore();
+  line(c, "#273643", 8, ...outline);
+  line(c, "#a8a99d", 1.7, ...outline);
+  line(c, "#283b45", 5, x, y - 31, x + span, y - 31);
+  for (let xx = x; xx + 38 <= x + span; xx += 38) {
+    line(c, "#273a47", 2, xx, y - 30, xx + 19, y - 12, xx + 38, y - 30);
+  }
+  line(c, "#a0a297", 1.2, x, y - 13, x + span, y - 13);
+  clockFace(c, x + span / 2, y - 89);
+  for (const xx of [x, x + span]) {
+    stone(c, xx - 12, y - 30, 24, 62, r, "#555761");
+    line(c, "#8c827d", 1.5, xx - 13, y - 29, xx + 13, y - 29);
+  }
+}
+
+function carriage(c, x, y, w, r) {
+  const frame = "#222d38";
+  disk(c, "#19263180", x + w * 0.5, y + 12, w * 0.56, 9);
+  for (const xx of [x + 25, x + 47, x + w - 25, x + w - 47]) {
+    disk(c, frame, xx, y + 5, 9);
+    disk(c, "#6a6667", xx, y + 5, 3.5);
+  }
+  c.fillStyle = gradient(c, y - 54, y, "#67817b", "#384f55");
+  c.fillRect(x, y - 57, w, 57);
+  c.fillStyle = gradient(c, y - 67, y - 55, "#797681", "#343a47");
+  c.beginPath();
+  c.roundRect(x - 5, y - 66, w + 10, 12, [12, 12, 2, 2]);
+  c.fill();
+  for (let xx = x + 14; xx + 18 < x + w - 7; xx += 27) {
+    c.fillStyle = "#2c3d44";
+    c.fillRect(xx, y - 47, 21, 26);
+    c.fillStyle = r() > 0.45 ? gradient(c, y - 44, y - 23, "#825c52", "#c89a66") : "#465765";
+    c.fillRect(xx + 2, y - 44, 17, 21);
+    line(c, "#483f42", 1.5, xx + 10, y - 44, xx + 10, y - 23);
+  }
+  line(c, "#9a866d", 1.2, x, y - 16, x + w, y - 16);
+  line(c, frame, 2.4, x, y, x + w, y);
+  line(c, "#81968b", 1.4, x + 5, y - 49, x + 5, y - 4);
+  line(c, "#81968b", 1.4, x + w - 5, y - 49, x + w - 5, y - 4);
+}
+
+function stationLamp(c, x, y) {
+  const halo = c.createRadialGradient(x, y, 2, x, y, 27);
+  halo.addColorStop(0, "#ffcc7975");
+  halo.addColorStop(1, "#db986500");
+  disk(c, halo, x, y, 27);
+  line(c, "#403b3b", 2, x, y - 13, x, y - 2);
+  polygon(c, "#62564a", x - 9, y - 1, x - 4, y - 6, x + 4, y - 6, x + 9, y - 1);
+  polygon(c, "#deb589", x - 6, y, x + 6, y, x + 4, y + 9, x - 4, y + 9);
+  line(c, "#a58b6f", 1.2, x - 4, y + 9, x + 4, y + 9);
+}
+
+function station(c, index, r, tile) {
+  if (index < 2) {
+    ridge(c, index, r, tile, index === 0 ? "#4c5063" : "#3e4c5d", index === 0 ? "#67697b" : "#535e70");
+    return;
+  }
+  if (index === 2) {
+    for (let x = r() * 26; x < CHUNK - 69; x += 87 + r() * 22) {
+      const w = 57 + r() * 13, top = 416 + r() * 65, base = 559;
+      c.fillStyle = gradient(c, top, base, "#50515e", "#425262");
+      c.fillRect(x, top, w, base - top);
+      polygon(c, "#4c505f", x - 5, top + 2, x + w * 0.30, top - 13, x + w + 5, top + 2);
+      for (let y = top + 13; y < base - 14; y += 16) {
+        for (let xx = x + 8; xx < x + w - 6; xx += 13) {
+          c.fillStyle = r() < 0.3 ? "#958269" : "#3c4656";
+          c.fillRect(xx, y, 6, 8);
+        }
+      }
+    }
+    return;
+  }
+  if (index === 3) {
+    if (tile === 17) trainHall(c, 117, 524, r);
+    const top = tile === 17 ? 511 : 465;
+    const end = tile === 17 ? 615 : CHUNK;
+    const start = tile === 17 ? 27 : 0;
+    polygon(c, gradient(c, top - 17, top + 16, "#606572", "#3b4f5c"),
+      start, top - 12, end, top - 12, end, top + 15, start, top + 15);
+    line(c, "#899397", 1.3, start, top - 12, end, top - 12);
+    line(c, "#293b47", 4, start, top + 15, end, top + 15);
+    for (let x = start; x + 43 < end; x += 43) {
+      line(c, "#273944", 2, x, top + 13, x + 21, top - 8, x + 43, top + 13);
+      disk(c, "#90948e", x + 21, top - 8, 1.2);
+    }
+    for (let x = start + 20; x < end; x += 115) {
+      line(c, "#253642", 6, x, top + 14, x, 614);
+      line(c, "#798088", 1.2, x - 1, top + 15, x - 1, 613);
+      line(c, "#2c404e", 2, x, top + 42, x + 26, top + 16);
+      stationLamp(c, x + 27, top + 30);
+    }
+    stone(c, start, 598, end - start, 35, r, "#3b4651");
+    line(c, "#85847f", 2.5, start, 599, end, 599);
+    return;
+  }
+  if (index === 4) {
+    const y = 583;
+    const start = tile % 2 === 0 ? 24 : 159;
+    c.fillStyle = gradient(c, y + 20, 834, "#3d4752", "#2a3342");
+    c.fillRect(0, y + 21, CHUNK, 834 - y - 21);
+    for (let i = 0; i < 265; i++) {
+      const x = r() * CHUNK, yy = y + 21 + r() * 228;
+      disk(c, i % 3 === 0 ? "#8f85804b" : "#202e3b50", x, yy, 0.7 + r() * 2.8, 0.5 + r() * 1.1);
+    }
+    carriage(c, start, y, 182, r);
+    carriage(c, start + 194, y, 212, r);
+    for (const bed of [y + 10, y + 61, y + 131]) {
+      c.fillStyle = gradient(c, bed - 4, bed + 23, "#45525a", "#273a48");
+      c.fillRect(0, bed - 4, CHUNK, 27);
+      for (let x = 0; x < CHUNK; x += 16) {
+        line(c, "#666365", 2.6, x + 6, bed - 1, x, bed + 18);
+        for (let i = 0; i < 3; i++) disk(c, "#7b7e7655", x + r() * 15, bed + r() * 24, 0.8 + r());
+      }
+      line(c, "#89918b", 1.6, 0, bed + 1, CHUNK, bed + 1);
+      line(c, "#717f83", 2, 0, bed + 14, CHUNK, bed + 14);
+    }
+    return;
+  }
+  for (let x = 8; x < CHUNK; x += 47) {
+    line(c, "#202e3a", 3, x, 788, x + 15, 818);
+    line(c, "#647172", 1, x + 1, 789, x + 16, 817);
+  }
+  line(c, "#212d37", 6, 0, 792, CHUNK, 792);
+  line(c, "#636f71", 1.2, 0, 789, CHUNK, 789);
+}
+
 function drawZone(c, zone, index, tile) {
   const r = random((tile + 100) * 3571 + index * 1901 + zone * 9841);
   switch (zone) {
@@ -510,6 +901,8 @@ function drawZone(c, zone, index, tile) {
     case 2: return cave(c, index, r, tile);
     case 3: return mountain(c, index, r, tile);
     case 4: return mountain(c, index, r, tile, true);
+    case 5: return harbor(c, index, r, tile);
+    case 6: return station(c, index, r, tile);
   }
 }
 
@@ -536,7 +929,8 @@ export class EnvironmentRenderer {
     sky.addColorStop(1, muted(p.bottom));
     c.fillStyle = sky;
     c.fillRect(0, 0, w, h);
-    const caveShade = 1 - weights.cave * 0.9;
+    const storm = weights.harbor ?? 0;
+    const caveShade = (1 - (weights.cave ?? 0) * 0.9) * (1 - storm * 0.64);
     const moonX = w * 0.74, moonY = 171 - camera.y * 0.04;
     const ambient = c.createRadialGradient(moonX, moonY + 57, 14, moonX, moonY + 57, Math.max(w * 0.61, 425));
     ambient.addColorStop(0, `rgba(171,180,180,${0.27 * caveShade})`);
@@ -551,9 +945,10 @@ export class EnvironmentRenderer {
       const opacity = star.opacity * (this.reduced ? 1 : 0.88 + 0.12 * Math.sin(time * 0.8 + star.phase));
       for (; x < w; x += 2200) disk(c, `rgba(218,218,206,${opacity})`, x, star.y - camera.y * 0.035, star.radius);
     }
-    const moonFade = 0.63 + weights.observatory * 0.20;
+    const observatory = weights.observatory ?? 0;
+    const moonFade = 0.63 + observatory * 0.20;
     c.globalAlpha *= moonFade;
-    const radius = 23 + weights.observatory * 9;
+    const radius = 23 + observatory * 9;
     const halo = c.createRadialGradient(moonX, moonY, radius * 0.6, moonX, moonY, radius * 3);
     halo.addColorStop(0, "#e5d6b87d");
     halo.addColorStop(0.44, "#c7c2d02d");
@@ -588,8 +983,32 @@ export class EnvironmentRenderer {
         c.fill();
       }
     }
-    if (weights.observatory > 0) {
-      c.globalAlpha = weights.observatory * 0.57;
+    if (storm > 0) {
+      c.globalAlpha = storm;
+      const bank = c.createLinearGradient(0, 29, 0, 390);
+      bank.addColorStop(0, "#181e2d00");
+      bank.addColorStop(0.35, "#1a283a83");
+      bank.addColorStop(0.81, "#40556954");
+      bank.addColorStop(1, "#485f7200");
+      c.fillStyle = bank;
+      c.fillRect(0, 29, w, 361);
+      const wind = camera.x * 0.034 + (this.reduced ? 0 : time * 10);
+      for (let i = 0; i < 29; i++) {
+        const x = ((i * 181 - wind) % 1470 + 1470) % 1470;
+        const y = 93 + r() * 284;
+        const width = 65 + r() * 166;
+        const cloud = c.createLinearGradient(x, 0, x + width, 0);
+        cloud.addColorStop(0, "#6a7e8b00");
+        cloud.addColorStop(0.41, i % 3 === 0 ? "#8895a438" : "#18263760");
+        cloud.addColorStop(1, "#34495700");
+        c.fillStyle = cloud;
+        c.beginPath();
+        c.ellipse(x + width * 0.5, y, width * 0.54, 2 + r() * 9, -0.07, 0, 2 * PI);
+        c.fill();
+      }
+    }
+    if (observatory > 0) {
+      c.globalAlpha = observatory * 0.57;
       const width = Math.min(256, w * 0.5);
       const x = w * 0.17, y = 134 - camera.y * 0.05;
       const points = [x, y + 22, x + width * 0.24, y, x + width * 0.49, y + 18, x + width * 0.67, y - 14, x + width, y - 12];
@@ -633,7 +1052,7 @@ export class EnvironmentRenderer {
           const painting = buffer.getContext("2d");
           painting.translate(0, -top);
           drawZone(painting, zone, index, tile);
-          if (this.cache.size === 46) this.cache.delete(this.cache.keys().next().value);
+          if (this.cache.size >= 72) this.cache.delete(this.cache.keys().next().value);
           this.cache.set(key, buffer);
         }
         c.drawImage(buffer, tile * CHUNK - left, y + top);

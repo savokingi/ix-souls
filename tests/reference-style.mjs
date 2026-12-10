@@ -9,7 +9,8 @@ try {
     ["blue", 2],
     ["orange", 1],
   ]) {
-    await p.goto("http://localhost:4173");
+    await p.goto("http://localhost:4173/?legacy");
+  await p.waitForFunction(() => window.ixSouls);
     await p.evaluate(
       (cp) =>
         localStorage.setItem(
@@ -24,6 +25,7 @@ try {
       cp,
     );
     await p.reload();
+  await p.waitForFunction(() => window.ixSouls);
     await p.click("#continue");
     await p.waitForFunction(() => window.ixSouls.state.mode === "playing");
     const goal = name === "blue" ? 6140 : 3550;

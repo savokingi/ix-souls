@@ -10,7 +10,8 @@ try {
       }),
       errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto("http://localhost:4173");
+    await page.goto("http://localhost:4173/?legacy");
+  await page.waitForFunction(() => window.ixSouls);
     await page.evaluate(() =>
       localStorage.setItem(
         "ix-souls-beta-v1",
@@ -23,6 +24,7 @@ try {
       ),
     );
     await page.reload();
+  await page.waitForFunction(() => window.ixSouls);
     await page.click("#continue");
     await page.waitForFunction(() => window.ixSouls.state.mode === "playing");
     const route = createLevel().platforms.filter((s) => !s.optional),

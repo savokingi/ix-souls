@@ -11,7 +11,8 @@ try {
   const page = await context.newPage(),
     errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("http://localhost:4173");
+  await page.goto("http://localhost:4173/?legacy");
+  await page.waitForFunction(() => window.ixSouls);
   await page.click("#start");
   await page.waitForFunction(() => window.ixSouls.state.mode === "playing");
   const client = await context.newCDPSession(page);
@@ -52,6 +53,7 @@ try {
     "Releasing touch stops motion",
   );
   await page.reload();
+  await page.waitForFunction(() => window.ixSouls);
   assert.equal(await page.locator("#continue").isVisible(), true);
   await page.click("#continue");
   await page.waitForFunction(() => window.ixSouls.state.mode === "playing");
@@ -72,6 +74,7 @@ try {
     ),
   );
   await page.reload();
+  await page.waitForFunction(() => window.ixSouls);
   await page.click("#continue");
   await page.waitForFunction(() => window.ixSouls.state.mode === "playing");
   const saved = await page.evaluate(() => window.ixSouls.state);
@@ -84,15 +87,18 @@ try {
     viewport: { width: 1440, height: 900 },
   });
   desktop.on("pageerror", (e) => errors.push(e.message));
-  await desktop.goto("http://localhost:4173");
+  await desktop.goto("http://localhost:4173/?legacy");
+  await desktop.waitForFunction(() => window.ixSouls);
   await desktop.evaluate(async () => {
     await navigator.serviceWorker.register("./sw.js");
     await navigator.serviceWorker.ready;
   });
   await desktop.reload();
+  await desktop.waitForFunction(() => window.ixSouls);
   await desktop.waitForFunction(() => navigator.serviceWorker.controller);
   await desktop.context().setOffline(true);
   await desktop.reload();
+  await desktop.waitForFunction(() => window.ixSouls);
   await desktop.waitForFunction(() => window.ixSouls);
   await desktop.click("#start");
   await desktop.waitForFunction(() => window.ixSouls.state.mode === "playing");
@@ -105,10 +111,12 @@ try {
     localStorage.setItem("ix-souls-beta-v1", "{invalid json"),
   );
   await desktop.reload();
+  await desktop.waitForFunction(() => window.ixSouls);
   assert.equal(await desktop.locator("#continue").isVisible(), false);
   // Verify a narrow landscape phone: menu CTA remains inside the viewport.
   await page.setViewportSize({ width: 667, height: 375 });
-  await page.goto("http://localhost:4173");
+  await page.goto("http://localhost:4173/?legacy");
+  await page.waitForFunction(() => window.ixSouls);
   const cta = await page.locator("#start").boundingBox();
   assert.ok(cta.y + cta.height < 375);
   await page.screenshot({ path: "docs/menu-mobile-final.png" });

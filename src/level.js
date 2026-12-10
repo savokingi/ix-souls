@@ -43,14 +43,40 @@ export const CHAPTERS = [
   },
   {
     x: 18980,
-    name: "Тёплое окно",
+    name: "Огни старой гавани",
     number: "VIII",
+    description: "Маяк бережёт дорогу для тех, кто задержался.",
+  },
+  {
+    x: 21400,
+    name: "Последний поезд",
+    number: "IX",
+    description: "Пустая станция всё ещё ждёт знакомые шаги.",
+  },
+  {
+    x: 23780,
+    name: "Тёплое окно",
+    number: "X",
     description: "Знакомые крыши. Немного другой ты.",
   },
 ];
-export const REGIONS = ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "home"];
+export const REGIONS = ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "harbor", "station", "home"];
 
-// Every scene shares the same spatial crossfade, including sky, scenery and audio.
+export function regionAt(x) {
+  return REGIONS[Math.max(0, CHAPTERS.findLastIndex((chapter) => x >= chapter.x))];
+}
+
+// Non-overlapping world-space slices. Only the atmosphere crossfades; buildings,
+// trees and foreground props always belong to exactly one location.
+export function scenerySpans(cameraX, width) {
+  return CHAPTERS.flatMap((chapter, i) => {
+    const left = Math.max(0, (i === 0 ? cameraX : chapter.x) - cameraX);
+    const right = Math.min(width, (CHAPTERS[i + 1]?.x ?? cameraX + width) - cameraX);
+    return right > left ? [{ key: REGIONS[i], left, right }] : [];
+  });
+}
+
+// Soft color changes are independent of the opaque scenery slices.
 export function regionWeights(x) {
   const weights = Object.fromEntries(REGIONS.map((key) => [key, 0]));
   for (let i = 1; i < CHAPTERS.length; i++) {
@@ -105,11 +131,19 @@ export function createLevel() {
     [17240, 480, 505, "stone"],
     [17820, 520, 545, "wood"],
     [18440, 570, 500, "stone"],
-    [19120, 500, 550, "roof"],
-    [19720, 390, 495, "roof"],
-    [20210, 520, 535, "roof"],
-    [20830, 450, 485, "roof"],
-    [21380, 900, 530, "roof"],
+    [19120, 500, 550, "stone"],
+    [19720, 480, 505, "wood"],
+    [20300, 480, 545, "stone"],
+    [20880, 440, 500, "stone"],
+    [21420, 510, 550, "stone"],
+    [22030, 480, 510, "wood"],
+    [22610, 520, 550, "stone"],
+    [23230, 580, 500, "stone"],
+    [23920, 500, 550, "roof"],
+    [24520, 390, 495, "roof"],
+    [25010, 520, 535, "roof"],
+    [25630, 450, 485, "roof"],
+    [26180, 900, 530, "roof"],
   ];
   const platforms = data.map(([x, w, y, type, requires], i) => ({
     id: i,
@@ -138,7 +172,7 @@ export function createLevel() {
   });
   platforms.push({
     id: 102,
-    x: 20420,
+    x: 25220,
     w: 140,
     y: 450,
     type: "wood",
@@ -149,6 +183,8 @@ export function createLevel() {
     [104, 12130, 160, 423],
     [105, 15400, 180, 465],
     [106, 17460, 170, 423],
+    [107, 19920, 160, 423],
+    [108, 22800, 170, 465],
   ]) platforms.push({ id, x, w, y, type: id === 105 ? "rock" : "wood", optional: true });
   const memories = [
     [590, 502, "Первое тепло. Кто-то оставил окно открытым."],
@@ -158,14 +194,16 @@ export function createLevel() {
     [5585, 416, "Лес узнаёт тебя по тихим шагам."],
     [6180, 446, "У каждого дерева есть свой сон."],
     [7680, 486, "Некоторые огоньки просто ждут компанию."],
-    [20480, 404, "Ты несёшь с собой немного леса."],
-    [21580, 474, "Теперь в городе на один огонёк больше."],
+    [25280, 404, "Ты несёшь с собой немного леса."],
+    [26380, 474, "Теперь в городе на один огонёк больше."],
     [9660, 379, "Вода бережно хранит перевёрнутый город."],
     [10800, 451, "У причала всё ещё ждёт чья-то лодка."],
     [12200, 377, "Кто-то поливал эти цветы даже зимой."],
     [13520, 456, "Сад тянется к свету сквозь разбитую крышу."],
     [15480, 419, "Камень научился светиться, пока никто не видел."],
     [17540, 377, "Отсюда звёзды слышат твоё мурчание."],
+    [20000, 377, "Далёкий маяк светит и для маленьких путников."],
+    [22880, 419, "Кто-то забыл билет. Но ты уже знаешь дорогу."],
   ].map(([x, y, text], id) => ({ id, x, y, text }));
   const interactions = [
     {
@@ -184,20 +222,22 @@ export function createLevel() {
       done: "Лес показывает дорогу.",
       kind: "lantern",
     },
-    { id: "home", x: 21970, y: 530, label: "Вернуться домой", kind: "home" },
+    { id: "home", x: 26770, y: 530, label: "Вернуться домой", kind: "home" },
   ];
   const checkpoints = [
     { x: 180, y: 552 },
     { x: 2790, y: 530 },
     { x: 5270, y: 560 },
-    { x: 19240, y: 550 },
+    { x: 24040, y: 550 },
     { x: 8840, y: 550 },
     { x: 11320, y: 550 },
     { x: 14120, y: 550 },
     { x: 16720, y: 550 },
+    { x: 19240, y: 550 },
+    { x: 21540, y: 550 },
   ];
   // Keep old checkpoint indices and memory IDs stable for existing saves.
-  return { platforms, memories, interactions, checkpoints, end: 22220 };
+  return { platforms, memories, interactions, checkpoints, end: 27020 };
 }
 export function biomeAt(x) {
   return regionWeights(x).forest;
