@@ -4,7 +4,7 @@ const controls=`
 document.querySelector('.tools').insertAdjacentHTML('afterbegin',controls);
 document.getElementById('chapter').insertAdjacentHTML('afterend','<span id="stage-number">01 / 30</span>');
 document.querySelector('.start-row').insertAdjacentHTML('beforeend','<button id="menu-map" class="menu-choice secondary">Карта путешествия</button>');
-document.querySelector('.footer-chapter').textContent='Бета 0.5 · 30 уровней';
+document.querySelector('.footer-chapter').textContent='Бета 0.6 · 30 больших уровней';
 document.getElementById('hint').insertAdjacentHTML('beforebegin','<div id="objective" class="objective" hidden><span id="objective-text"></span></div>');
 document.querySelector('[data-control="run"]').insertAdjacentHTML('beforebegin',`<button data-control="slow" class="small-touch sneak-touch" aria-label="Красться и прятаться" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 16c3-2 4-5 7-5s5 5 9 5M7 7h.01M12 5h.01M17 7h.01M6 20h12" /></svg></button>`);
 document.getElementById('to-menu').insertAdjacentHTML('afterend','<button id="pause-map" class="text-button">Карта путешествия</button><button id="legacy-walk" class="text-button legacy-choice">Прогулка по старой тропе</button>');

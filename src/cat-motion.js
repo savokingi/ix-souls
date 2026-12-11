@@ -50,12 +50,12 @@ function worldPaw(p, limb, x, y, orientation, offset = 0) {
   );
 }
 
-function footGoal(p, rig, i, orientation = directionAt(rig)) {
+function footGoal(p, rig, i, orientation = directionAt(rig), sit = rig.sitBlend) {
   const limb = LIMBS[i];
   const stagger = limb.far ? -2.25 : 2.25;
   let x = limb.root + stagger;
   let y = -1;
-  x = lerp(x, limb.front ? 11 + stagger : -12 + stagger, rig.sitBlend);
+  x = lerp(x, limb.front ? 11 + stagger : 8 + stagger, sit);
   x = lerp(x, limb.front ? 26 + stagger : 3 + stagger, rig.sleep);
   y -= rig.sleep * (limb.front ? 1 : 3);
   if (limb.front) x += rig.stretch * 17;
@@ -292,7 +292,9 @@ function supportLimit(p, rig) {
   for (let i = 0; i < rig.feet.length; i++) {
     const paw = rig.feet[i];
     if (!paw.stance) continue;
-    const goal = worldPaw(p, LIMBS[i], LIMBS[i].root, -1, orientation);
+    const goal = rig.gait === 'idle'
+      ? footGoal(p, rig, i, orientation)
+      : worldPaw(p, LIMBS[i], LIMBS[i].root, -1, orientation);
     const extension = Math.abs(paw.anchor - goal.x);
     if (extension > reach) {
       oldest = i;
@@ -311,19 +313,23 @@ function reposition(p, rig, dt) {
   if (active >= (turning ? 2 : 1) && forced < 0) return;
   const duration = turning ? 0.112 : 0.146;
   const orientation = directionAt(rig, duration);
+  const sitTarget = (p.sit || 0) * (1-rig.sleep) * (1-rig.stretch);
+  const forecast = damp(rig.sitBlend, sitTarget, 9, duration);
+  const goalFor = i => footGoal(p, rig, i, orientation, forecast);
   let move = forced;
   let error = turning ? 8 : 3.2;
   for (let i = 0; i < rig.feet.length && forced < 0; i++) {
     const paw = rig.feet[i];
     if (!paw.stance) continue;
-    const distance = length(positionOf(paw), footGoal(p, rig, i, orientation));
+    const distance = length(positionOf(paw), goalFor(i)) *
+      (sitTarget > rig.sitBlend && LIMBS[i].front ? 3.5 : 1);
     if (distance > error) {
       move = i;
       error = distance;
     }
   }
   if (move >= 0) {
-    const goal = footGoal(p, rig, move, orientation);
+    const goal = goalFor(move);
     if (turning) {
       goal.x +=
         (p.vx || 0) * duration +
@@ -479,12 +485,17 @@ function airPaws(p, rig, dt, context) {
     if (paw.stance && air.elapsed <= pushTime) continue;
     paw.stance = false;
     const x = limb.front
-      ? 26 + depart * 7 - tuck * 10 + reach * 9 + stagger
-      : -24 - depart * 8 + tuck * 13 + reach * 4 + stagger;
+      ? 35 + depart * 14 + tuck * (limb.far ? 15 : 2) + reach * 15 + stagger
+      : -29 - depart * 20 + tuck * 20 + reach * 3 + stagger;
     const y = limb.front
-      ? -12 - depart * 3 - tuck * 13 + reach * 12 - (limb.far ? 1.8 : 0)
-      : -9 + depart * 5 - tuck * 13 + reach * 2 - (limb.far ? 2 : 0);
+      ? -6 - depart * 4 - tuck * (limb.far ? 16 : 9) + reach * 6 - (limb.far ? 2.5 : 0)
+      : -4 + depart * 6 - tuck * 9 + reach * 3 - (limb.far ? 3 : 0);
     const goal = worldPaw(p, limb, x, y, dir);
+    if(limb.front && air.distance < Infinity){
+      const preparing = (1-smooth(4,72,air.distance)) * smooth(-40,120,p.vy||0);
+      const landing = worldPaw(p,limb,limb.root+8+(limb.far?-3:3),-1,dir);
+      goal.x = lerp(goal.x,landing.x,preparing);
+    }
     const travelX = p.x - rig.lastX;
     const travelY = p.y - rig.lastY;
     const tracking = ease((air.elapsed - pushTime) / 0.092);
@@ -509,7 +520,9 @@ function beginLanding(p, rig, context) {
       orientation,
     );
     if (limb.front) {
-      plant(rig, i, clamp(paw.wx, goal.x - 10, goal.x + 10), goal.y, "landing");
+      // Retain the arriving pad's world X: the air pose already prepared the
+      // landing. Recentring at contact makes a visible backward foot snap.
+      plant(rig, i, paw.wx, goal.y, "landing");
     } else {
       goal.x += (p.vx || 0) * (limb.far ? 0.053 : 0.08);
       beginSwing(paw, goal, limb.far ? 0.064 : 0.094, 1.3, "landing");
@@ -654,7 +667,7 @@ function updateBody(p, rig, dt, context) {
   rig.spinePulse = damp(rig.spinePulse, pulse, 16, dt);
   rig.curvature = damp(
     rig.curvature,
-    rig.gait === "gallop" ? -pulse : support * 0.24,
+    rig.gait === "gallop" ? -pulse * .58 : support * 0.14,
     13,
     dt,
   );
@@ -758,9 +771,14 @@ export function updateCatMotion(p, dt, context = {}) {
   const stretch = context.stretch ?? 0;
   rig.sleep = damp(rig.sleep, sleep, 14, dt);
   rig.stretch = damp(rig.stretch, stretch, 14, dt);
+  const sitTarget = (p.sit || 0) * (1 - sleep) * (1 - stretch) * (mode === "ground" ? 1 : 0);
+  const foreReady = LIMBS.every((limb,i)=>!limb.front ||
+    rig.feet[i].stance && Math.abs(rig.feet[i].wx-footGoal(p,rig,i,directionAt(rig),sitTarget).x)<3.6);
+  if(sitTarget<.05)rig.restPrepared=false;
+  else if(foreReady)rig.restPrepared=true;
   rig.sitBlend = damp(
     rig.sitBlend,
-    (p.sit || 0) * (1 - sleep) * (1 - stretch) * (mode === "ground" ? 1 : 0),
+    sitTarget>rig.sitBlend && !rig.restPrepared ? Math.min(sitTarget,.35) : sitTarget,
     9,
     dt,
   );
@@ -814,8 +832,10 @@ function solveJoint(root, end, upper, lower, bend) {
   const axis = direction(root, end);
   const reach = clamp(d, Math.abs(upper - lower) + 1, (upper + lower) * 0.961);
   const along = (upper * upper - lower * lower + reach * reach) / (2 * reach);
+  // Bend selects the side of the joint; scaling it shortens the femur through
+  // every stride. Solve the triangle with fixed anatomical segment lengths.
   const cross = Math.sqrt(Math.max(0, upper * upper - along * along)) * bend;
-  const advance = along * clamp(d / reach, 0.65, 1.15);
+  const advance = along;
   return point(
     root.x + axis.x * advance - axis.y * cross,
     root.y + axis.y * advance + axis.x * cross,
@@ -824,7 +844,8 @@ function solveJoint(root, end, upper, lower, bend) {
 
 function limbPose(paw, bodyRoot, foot, limb, compact, turning, mode) {
   const { front } = limb;
-  const abdominal = front ? 1 : -0.58;
+  const abdominal = front ? 1 : -1;
+  const profile = Math.sqrt(Math.max(0,1-turning*turning));
   let root = bodyRoot;
   const reach = length(root, foot);
   if (reach > 43) {
@@ -840,23 +861,29 @@ function limbPose(paw, bodyRoot, foot, limb, compact, turning, mode) {
   const dorsum = mode === "hang" && front ? -0.5 : 1;
   const wrist = front
     ? point(
-        foot.x + lerp(-1.6, proximal.x * 7.8, extra),
+        foot.x + lerp(-1.6*profile, proximal.x * 7.8, extra),
         foot.y + lerp(-5.3 * dorsum, proximal.y * 7.8, extra),
       )
     : point(
-        foot.x + lerp(-3.8, proximal.x * 9.6 - 1.2, extra),
+        foot.x + lerp(-3.8*profile, proximal.x * 9.6 - 1.2*profile, extra),
         foot.y + lerp(-8.8, proximal.y * 9.6, extra),
       );
   const joint = solveJoint(
     root,
     wrist,
-    lerp(14.5, 12.5, compact),
-    lerp(front ? 20 : 17.5, front ? 15 : 14.5, compact),
-    abdominal * (1 - turning * 0.57),
+    front ? 16 : 19,
+    front ? 23 : 18.5,
+    abdominal*profile,
+  );
+  // Resting limbs fold inside the seated/curled outline, with the knee above
+  // the pad. Their authored fold blends in only at rest, never during a gait.
+  const restingJoint = point(
+    lerp(root.x, foot.x, .55) + (front ? -4 : 7),
+    Math.min(root.y + 8, foot.y - 7),
   );
   return {
     root,
-    knee: joint,
+    knee: mixPoint(joint, restingJoint, compact),
     hock: wrist,
     foot,
     front,
@@ -864,6 +891,7 @@ function limbPose(paw, bodyRoot, foot, limb, compact, turning, mode) {
     stance: paw.stance,
     anchor: paw.anchor,
     anchorY: paw.anchorY,
+    turnProfile: profile,
   };
 }
 
@@ -879,15 +907,15 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   const pitch = rig.pitch;
   const sink = rig.sink;
   let hips = point(
-    -24 - extension * 6.4 + (air ? reach * 2.5 : 0),
+    -24 - extension * 3.8 + (air ? reach * 2.5 : 0),
     -36 + sink + pitch * -24 + weight * 1.8,
   );
   let shoulder = point(
-    23 + extension * 5.3 + weight * 0.95,
+    23 + extension * 3.2 + weight * 0.65,
     -39 + sink * 0.77 + pitch * 23 - weight * 1.9,
   );
   let head = point(
-    37 + extension * 4.8,
+    37 + extension * 1.8,
     -49 + sink * 0.29 + pitch * 12 - (air ? depart * 1.8 : 0),
   );
   if (air) {
@@ -1060,9 +1088,8 @@ export function sampleCatPose(p, time = 0, options = {}) {
       limb.far ? -4.2 : 4.2,
     );
     root.x += shift;
-    const folded = smooth(23, 8, length(root, foot)) * 0.65;
     const compact = clamp(
-      Math.max(sleep, sitBlend * (limb.front ? 0.05 : 0.68), folded),
+      Math.max(sleep, sitBlend * (limb.front ? 0.05 : 1)),
       0,
       1,
     );

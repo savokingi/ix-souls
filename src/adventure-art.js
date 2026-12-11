@@ -1,5 +1,5 @@
 import { clamp } from "./math.js";
-import { drawCatContour, updateCatRig } from "./cat.js";
+import { drawCatContour, updateCatRig } from "./cat.js?v=0.6.0";
 
 const ink = "#10192a";
 const edge = "#8399a2";

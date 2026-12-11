@@ -1,14 +1,15 @@
-import './campaign-shell.js';
+import './campaign-shell.js?v=0.6.0';
 import {clamp,damp,lerp,random,smooth} from './math.js';
-import {STAGES,createStage} from './campaign.js';
+import {STAGES,createStage} from './campaign.js?v=0.6.0';
 import {Adventure} from './adventure.js';
-import {drawAdventure,drawAdventureBackground} from './adventure-art.js';
+import {drawAdventure,drawAdventureBackground} from './adventure-art.js?v=0.6.0';
 import {CampaignRenderer} from './campaign-world.js';
-import {createPlayer,stepPlayer} from './physics.js';
-import {drawCat,updateCatRig} from './cat.js';
+import {createPlayer,stepPlayer} from './physics.js?v=0.6.0';
+import {updateStaminaMeter} from './stamina.js';
+import {drawCat,updateCatRig} from './cat.js?v=0.6.0';
 import {AudioEngine} from './audio.js';
 import {wakePose,homePose,WAKE_DURATION,HOME_DURATION} from './cinematics.js';
-import {emptyProgress,readProgress,writeProgress,CAMPAIGN_STORAGE} from './campaign-save.js';
+import {emptyProgress,readProgress,writeProgress,CAMPAIGN_STORAGE} from './campaign-save.js?v=0.6.0';
 
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false});
 const audio=new AudioEngine(),world=new CampaignRenderer(),coarse=matchMedia('(pointer:coarse)').matches;
@@ -60,7 +61,12 @@ function hud(){
   $('stage-number').textContent=`${String(stage.index+1).padStart(2,'0')} / ${STAGES.length}`;
   $('memories').textContent=`${state.collected.size} / ${stage.memories.length}`;
   $('route-fill').style.width=`${((stage.index+clamp(state.maxX/stage.end,0,1))/STAGES.length)*100}%`;
-  const objective=adventure.objective||stage.goal;
+  const pending=stage.exit.requires.filter(flag=>!adventure.isOpen(flag));
+  let needed=adventure.entities.find(entity=>pending.includes(entity.controls??entity.id)||pending.includes(entity.requires));
+  if(needed?.type==='guardian'&&!adventure.isOpen(needed.requires))needed=adventure.entities.find(entity=>entity.controls===needed.requires)||needed;
+  const goals={rope:'Натяни трос, чтобы открыть следующий переход.',bell:'Позвони в колокол и открой дальний переход.',lantern:'Зажги фонарь, чтобы хранитель открыл тропу.',guardian:'Подойди к хранителю у зажжённого фонаря.',kitten:needed?.active?'Проводи котёнка до выхода. Он ждёт у закрытых переходов.':'Найди котёнка и позови его кнопкой действия.'};
+  const extended=stage.checkpoints.some(cp=>cp.x>3000&&state.player.x>=cp.x);
+  const objective=needed&&extended?goals[needed.type]||stage.goal:extended?'Продолжай путь к дальнему фонарю. Верхние тропы скрывают воспоминания.':adventure.objective||stage.goal;
   if(objective!==lastObjective){$('objective-text').textContent=objective;lastObjective=objective;}
 }
 function showStage(){
@@ -303,6 +309,7 @@ function update(dt){
   saveTimer+=dt;if(saveTimer>=2){saveTimer=0;safeSave();}hud();
 }
 function render(){
+  updateStaminaMeter(state.player,state.mode);
   ctx.setTransform(canvas.width/view.w,0,0,canvas.height/view.h,0,0);ctx.save();
   if(view.zoom!==1){const anchorX=view.w*.67;ctx.translate(anchorX,552);ctx.scale(view.zoom,view.zoom);ctx.translate(-anchorX,-552);}
   world.draw(ctx,view,state);
@@ -323,4 +330,4 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 if('serviceWorker'in navigator&&!['localhost','127.0.0.1'].includes(location.hostname))navigator.serviceWorker.register('./sw.js').catch(()=>{});
-window.ixSouls={get state(){return {mode:state.mode,x:state.player.x,y:state.player.y,vx:state.player.vx,vy:state.player.vy,grounded:state.player.grounded,platform:state.player.platform,motion:state.player.motion,ledge:state.player.ledge?{...state.player.ledge}:null,climbT:state.player.climbT,stage:stage.index,stageTitle:stage.title,totalStages:STAGES.length,chapter:stage.index,memories:state.collected.size,switches:[...adventure.switches],checkpoint:state.checkpoint.x,elapsed:state.elapsed,camera:{...view.camera},width:view.w,height:view.h,touch:coarse,cinemaTime:state.cinemaTime,zoom:view.zoom,adventure:adventure.snapshot(),unlocked:progress.unlocked};}};
+window.ixSouls={get state(){return {mode:state.mode,x:state.player.x,y:state.player.y,vx:state.player.vx,vy:state.player.vy,accel:state.player.accel,stamina:state.player.stamina,fatigue:state.player.fatigue,exhausted:state.player.exhausted,grounded:state.player.grounded,platform:state.player.platform,motion:state.player.motion,ledge:state.player.ledge?{...state.player.ledge}:null,climbT:state.player.climbT,stage:stage.index,stageTitle:stage.title,totalStages:STAGES.length,chapter:stage.index,memories:state.collected.size,switches:[...adventure.switches],checkpoint:state.checkpoint.x,elapsed:state.elapsed,camera:{...view.camera},width:view.w,height:view.h,touch:coarse,cinemaTime:state.cinemaTime,zoom:view.zoom,adventure:adventure.snapshot(),unlocked:progress.unlocked};}};

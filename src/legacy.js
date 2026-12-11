@@ -1,7 +1,8 @@
 import { clamp, damp, random, lerp, smooth } from "./math.js";
 import { createLevel, CHAPTERS, biomeAt } from "./level.js";
-import { createPlayer, stepPlayer } from "./physics.js";
-import { drawCat, updateCatRig } from "./cat.js";
+import { createPlayer, stepPlayer } from "./physics.js?v=0.6.0";
+import { updateStaminaMeter } from "./stamina.js";
+import { drawCat, updateCatRig } from "./cat.js?v=0.6.0";
 import {
   wakePose,
   homePose,
@@ -647,6 +648,7 @@ function update(dt) {
   updateHUD();
 }
 function render() {
+  updateStaminaMeter(state.player, state.mode);
   ctx.setTransform(canvas.width / view.w, 0, 0, canvas.height / view.h, 0, 0);
   ctx.save();
   if (view.zoom !== 1) {
@@ -728,6 +730,10 @@ window.ixSouls = {
       y: state.player.y,
       vx: state.player.vx,
       vy: state.player.vy,
+      accel: state.player.accel,
+      stamina: state.player.stamina,
+      fatigue: state.player.fatigue,
+      exhausted: state.player.exhausted,
       grounded: state.player.grounded,
       platform: state.player.platform,
       chapter: state.chapter,

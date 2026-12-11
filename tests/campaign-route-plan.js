@@ -110,6 +110,18 @@ function jumpTo(state, target, lead, run, hold, commands) {
   return false;
 }
 
+function dropTo(state, target, run, commands) {
+  const { player } = state;
+  const direction = target.x + target.w / 2 > player.x ? 1 : -1;
+  const input = moveInput(direction, run);
+  for (let frame = 0; frame < 360; frame++) {
+    if (!control(state, input, commands)) return false;
+    if (player.grounded && player.platform === target.id) return true;
+    if (player.y > target.y + 24) return false;
+  }
+  return false;
+}
+
 function jumpWithinOverlap(state, target, commands) {
   const { player } = state;
   const current = groundAt(state);
@@ -127,42 +139,55 @@ function jumpWithinOverlap(state, target, commands) {
   return false;
 }
 
-function crossDirectly(state, target) {
+function crossDirectly(state, target, safeBank) {
   const current = groundAt(state);
   if (!current) return false;
   if (current.id === target.id) return true;
   const gap = Math.max(target.x - (current.x + current.w), current.x - (target.x + target.w));
   if (gap > 307 || current.y - target.y > 152) return false;
-  if (trial(state, (draft, commands) => jumpWithinOverlap(draft, target, commands))) return true;
+  const attempt = (plan) => trial(state, (draft, commands) => {
+    if (!plan(draft, commands)) return false;
+    if (!safeBank) return true;
+    draft.commands = [];
+    if (!crossDirectly(draft, safeBank)) return false;
+    commands.push(...draft.commands);
+    return true;
+  });
+  if (attempt((draft, commands) => jumpWithinOverlap(draft, target, commands))) return true;
   // Statically adjacent platforms need no jump.
-  if (gap <= 2 && Math.abs(current.y - target.y) <= 22 && trial(state,
+  if (gap <= 2 && Math.abs(current.y - target.y) <= 22 && attempt(
     (draft, commands) => walkTo(draft, { x: target.x + target.w / 2, y: target.y }, commands))) return true;
 
   const hazard = state.adventure.entities.find((e) =>
     ["train", "flood", "crow", "wind"].includes(e.type) && e.x - 390 < target.x
       && e.x + (e.w ?? 0) + 390 > current.x);
-  const timings = hazard ? [0, 0.65, 1.3, 2.2, 3.2, 4.2, 5.4, 6.6] : [0];
+  const timings = hazard ? [0, 0.65, 1.3, 2.2, 3.2, 4.2, 5.4, 6.6]
+    : state.player.stamina < 0.4 && !current.fragile ? [0, 2.6, 4.1] : [0];
   const jumps = [[16, true, 120], [30, true, 120], [50, true, 120], [4, true, 120],
     [16, false, 120], [45, false, 120], [78, true, 120],
-    [8, true, 0], [20, true, 0], [16, true, 9], [32, true, 21]];
+    [8, true, 0], [20, true, 0], [16, true, 9], [32, true, 21],
+    [6, false, 0], [16, false, 4], [4, false, 12], [30, false, 18],
+    [-6, true, 120], [-10, false, 120], [52, false, 0], [89, true, 30]];
   for (const delay of timings) {
+    if (gap < 130 && target.y - current.y > 20 && attempt(
+      (draft, commands) => wait(draft, delay, commands) && dropTo(draft, target, true, commands))) return true;
     for (const [lead, run, hold] of jumps) {
-      if (trial(state, (draft, commands) =>
+      if (attempt((draft, commands) =>
         wait(draft, delay, commands) && jumpTo(draft, target, lead, run, hold, commands))) return true;
     }
   }
   return false;
 }
 
-function cross(state, target) {
-  if (crossDirectly(state, target)) return true;
+function cross(state, target, safeBank) {
+  if (crossDirectly(state, target, safeBank)) return true;
   const { x, y } = state.player;
   const branches = state.adventure.stage.platforms.filter((s) => s.optional &&
     Math.abs(s.y - y) < 126 && s.x + s.w > x - 65 && s.x < target.x + 185);
   for (const branch of branches) {
     if (trial(state, (draft, commands) => {
       draft.commands = [];
-      if (!crossDirectly(draft, branch) || !crossDirectly(draft, target)) return false;
+      if (!crossDirectly(draft, branch) || !crossDirectly(draft, target, safeBank)) return false;
       commands.push(...draft.commands);
       return true;
     })) return true;
@@ -176,16 +201,35 @@ function routePoint(state, point) {
     && s.x <= point.x && point.x <= s.x + s.w);
 }
 
+function preferredRoute(stage) {
+  const route = stage.platforms.filter((s) => !s.optional && !s.adventure);
+  const branches = stage.platforms.filter(({ optional }) => optional);
+  for (const hazard of stage.entities) {
+    if (hazard.type === "flood" && hazard.w > 800) {
+      // Above a long tidal channel there is a continuous line of dry balconies.
+      const end = hazard.x + hazard.w;
+      const low = route.filter((s) => s.x >= hazard.x && s.x < end && s.y > hazard.y + 10);
+      const high = branches.filter((s) => s.x >= hazard.x && s.x < end && s.y < hazard.y - 20);
+      if (low.length && high.length) route.splice(route.indexOf(low[0]), low.length, ...high);
+    }
+    if (hazard.type === "wind" && (hazard.force ?? -550) <= -500 && hazard.h >= 175) {
+      // Climb into the lee above an exposed landing at the foot of a steep jump.
+      const edge = hazard.x + hazard.w;
+      const start = route.findIndex((s) => s.x <= edge && s.x + s.w > edge);
+      const bank = route[start];
+      const next = route[start + 1];
+      if (bank && next && bank.y - next.y > 60) {
+        const shelter = branches.filter((s) => s.x >= bank.x && s.x < next.x && s.y < bank.y - 60);
+        route.splice(start + 1, 0, ...shelter);
+      }
+    }
+  }
+  return route;
+}
+
 function travel(state, point) {
   const { stage } = state.adventure;
-  const route = stage.platforms.filter((s) => !s.optional && !s.adventure);
-  // Take the balcony above high water and use the higher, sheltered
-  // platforms when climbing toward the dome.
-  if (stage.entities.some(({ id }) => id === "spring-tide")) {
-    route.splice(1, 3, ...stage.platforms.filter(({ id }) => id >= 7 && id <= 10));
-  } else if (stage.entities.some(({ id }) => id === "dome-wind")) {
-    route.splice(5, 0, ...stage.platforms.filter(({ id }) => id === 12 || id === 13));
-  }
+  const route = preferredRoute(stage);
   const target = routePoint(state, point);
   const bank = groundAt(state);
   if (!target || !bank) return false;
@@ -194,7 +238,15 @@ function travel(state, point) {
   const dir = Math.sign(last - first);
   const approach = first < 0 ? last : first + dir;
   for (let index = approach; dir && index >= 0 && index < route.length; index += dir) {
-    if (!cross(state, route[index])) return false;
+    const landing = route[index];
+    const unstableGround = landing.fragile || stage.entities.some(({ type, x, y, w }) =>
+      type === "flood" && landing.y > y + 10 && landing.x < x + w && landing.x + landing.w > x);
+    const safeBank = unstableGround && index !== last ? route[index + dir] : undefined;
+    if (!cross(state, landing, safeBank)) {
+      state.blocked = landing;
+      return false;
+    }
+    if (safeBank) index += dir;
     if (index === last) break;
   }
   if (state.adventure.completed) return true;
@@ -213,7 +265,21 @@ export function describe(state) {
 export function planCampaignRoute(index) {
   const state = { ...start(index), commands: [] };
   const { stage } = state.adventure;
-  const travelTo = (point, purpose) => assert.ok(travel(state, point), `${purpose} from ${describe(state)}`);
+  const travelTo = (point, purpose) => assert.ok(travel(state, point),
+    `${purpose} from ${describe(state)}; next landing ${JSON.stringify(state.blocked)}`);
+
+  if (index === 0) {
+    const memory = stage.memories[0];
+    const ledge = stage.platforms.find((s) => s.optional && memory.x >= s.x &&
+      memory.x <= s.x + s.w && Math.abs(s.y - 25 - memory.y) < 40);
+    assert.ok(ledge && cross(state, ledge), `memory ledge from ${describe(state)}`);
+    const reachedMemory = trial(state, (draft, commands) =>
+      walkTo(draft, { x: memory.x, y: ledge.y }, commands, { run: false }));
+    assert.ok(reachedMemory, `first memory from ${describe(state)}`);
+    const roof = stage.platforms.find((s) => !s.optional && !s.adventure && s.x > ledge.x);
+    assert.ok(roof && cross(state, roof), `return to the main route from ${describe(state)}`);
+  }
+
   for (const entity of stage.entities) {
     const { type, x, y, id } = entity;
     if (type === "crate" || type === "rope") {

@@ -21,9 +21,9 @@ export function drawTorso(
   // and tucked abdomen have different volumes; this is not a thick spine tube.
   const side = [
     at(hips, -14, 7),
-    at(hips, -18, -5),
-    at(hips, -10, -17),
-    at(hips, 2, -14),
+    at(hips, -16, -5),
+    at(hips, -10, -14),
+    at(hips, 2, -13),
     at(lumbar, 2, -8 + sleep * 2),
     at(chest, -1, -6),
     at(shoulder, 0, -9),
@@ -32,9 +32,9 @@ export function drawTorso(
     at(shoulder, 7, 8),
     at(chest, 6, 22 - sleep * 5),
     at(lumbar, 3, 18 - sleep * 6),
-    at(hips, 8, 18 - sleep * 4),
-    at(hips, 2, 22 - sleep * 6),
-    at(hips, -14, 20 - sleep * 5),
+    at(hips, 8, 15 - sleep * 4),
+    at(hips, 2, 18 - sleep * 6),
+    at(hips, -14, 17 - sleep * 5),
     at(hips, -14, 7),
   ];
   const seated = [
@@ -163,7 +163,7 @@ function roundedChain(path, points) {
   path.lineTo(last.x, last.y);
 }
 
-function drawHindLeg(c, { root, knee, hock, foot, sleep = 0, far = false }) {
+function drawHindLeg(c, { root, knee, hock, foot, sleep = 0, far = false, turnProfile=1 }) {
   const u0 = unit(root, knee),
     u1 = unit(knee, hock),
     u2 = unit(hock, foot);
@@ -172,7 +172,7 @@ function drawHindLeg(c, { root, knee, hock, foot, sleep = 0, far = false }) {
     n2 = unit(knee, foot);
   const nk = point(-n1.y, n1.x),
     nh = point(-n2.y, n2.x);
-  const ankle = point(foot.x - 1.0, foot.y - 2.8),
+  const ankle = point(foot.x - turnProfile, foot.y - 2.8),
     na = point(-u2.y, u2.x);
   const at = (p, u, along, n, across) =>
     point(p.x + u.x * along + n.x * across, p.y + u.y * along + n.y * across);
@@ -265,6 +265,7 @@ export function drawLimb(
     sleep = 0,
     sit = 0,
     hang = 0,
+    turnProfile = 1,
   },
 ) {
   if (!front) {
@@ -275,12 +276,13 @@ export function drawLimb(
       foot,
       sleep,
       far,
+      turnProfile,
     });
     return;
   }
   const rootWidth = lerp(7.8, 5.0, sleep);
   const muscle = mixPoint(root, knee, 0.42);
-  const ankle = point(foot.x - 1.8, foot.y - 3.25);
+  const ankle = point(foot.x - 1.8*turnProfile, foot.y - 3.25);
   const lower = hock || mixPoint(knee, ankle, 0.56);
   const nodes = [root, muscle, knee, lower, ankle];
   const bulk = lerp(1, 0.78, sleep);

@@ -13,8 +13,8 @@
     />
     <link rel="icon" href="./public/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="./public/manifest.webmanifest" />
-    <link rel="stylesheet" href="./src/style.css?v=0.5.1" />
-    <link rel="stylesheet" href="./src/campaign.css?v=0.5.1" />
+    <link rel="stylesheet" href="./src/style.css?v=0.6.0" />
+    <link rel="stylesheet" href="./src/campaign.css?v=0.6.0" />
     <title>IX Souls — Дорога к свету</title>
   </head>
   <body>
@@ -95,6 +95,10 @@
         <span class="footer-chapter">Бета 0.4 · 10 глав</span>
       </footer>
       <div id="hint" class="hint" role="status" hidden></div>
+      <div id="stamina" class="stamina" role="meter" aria-label="Выносливость кота" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" hidden>
+        <span id="stamina-label">Выносливость</span>
+        <span class="stamina-track" aria-hidden="true"><span id="stamina-fill"></span></span>
+      </div>
       <div id="notice" class="notice" role="status"></div>
       <div id="chapter-card" class="chapter-card" aria-live="polite">
         <span id="chapter-number"></span>
@@ -179,6 +183,6 @@
         <span>Поверни телефон горизонтально</span>
       </div>
     </main>
-    <script type="module" src="./src/main.js?v=0.5.1"></script>
+    <script type="module" src="./src/main.js?v=0.6.0"></script>
   </body>
 </html>

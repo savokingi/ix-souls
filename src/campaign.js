@@ -1,3 +1,5 @@
+import { expandedEnd, extendStage } from "./campaign-sections.js";
+
 // A platform tuple is [left, width, surfaceY, material?, switchId?].
 // Branch tuples use the same coordinates and default to suspended wood.
 const layouts = [
@@ -418,7 +420,8 @@ const roofMaterials = {
 };
 
 export const STAGES = Object.freeze(layouts.map((layout, index) => {
-  const { title, description, region, goal, end } = layout;
+  const { title, description, region, goal } = layout;
+  const end = expandedEnd(index, layout.end, layout.route.at(-1)[1]);
   return Object.freeze({ id: index, index, title, description, region, goal, end, seed: 8107 + index * 3011 });
 }));
 
@@ -434,7 +437,7 @@ export function createStage(index) {
   const branches = layout.branches.map(([x, w, y, type = "wood", requires], i) => ({
     id: route.length + i, x, w, y, type, optional: true, oneWay: true, ...(requires && { requires }),
   }));
-  return {
+  return extendStage({
     ...stage,
     spawn: { x: spawnX, y: spawnY },
     exit: { x: exitX, y: exitY, requires },
@@ -445,5 +448,5 @@ export function createStage(index) {
       : [],
     checkpoints: layout.checkpoints.map(([x, y]) => ({ x, y })),
     entities: layout.entities.map((entity) => ({ ...entity })),
-  };
+  }, index, roofMaterials[stage.region]);
 }

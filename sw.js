@@ -1,24 +1,26 @@
-const VERSION = "ix-souls-beta-5-1-campaign";
+const VERSION = "ix-souls-beta-6-long-routes";
 const FILES = [
   "./",
   "./index.html",
-  "./src/style.css?v=0.5.1",
-  "./src/main.js?v=0.5.1",
-  "./src/game.js",
-  "./src/campaign.js",
-  "./src/campaign-save.js",
-  "./src/campaign-shell.js",
+  "./src/style.css?v=0.6.0",
+  "./src/main.js?v=0.6.0",
+  "./src/game.js?v=0.6.0",
+  "./src/campaign.js?v=0.6.0",
+  "./src/campaign-sections.js",
+  "./src/campaign-save.js?v=0.6.0",
+  "./src/campaign-shell.js?v=0.6.0",
   "./src/campaign-world.js",
-  "./src/campaign.css?v=0.5.1",
+  "./src/campaign.css?v=0.6.0",
   "./src/adventure.js",
-  "./src/adventure-art.js",
-  "./src/legacy.js",
+  "./src/adventure-art.js?v=0.6.0",
+  "./src/legacy.js?v=0.6.0",
   "./src/math.js",
   "./src/level.js",
-  "./src/physics.js",
-  "./src/cat.js",
-  "./src/cat-motion.js",
-  "./src/cat-art.js",
+  "./src/physics.js?v=0.6.0",
+  "./src/stamina.js",
+  "./src/cat.js?v=0.6.0",
+  "./src/cat-motion.js?v=0.6.0",
+  "./src/cat-art.js?v=0.6.0",
   "./src/cinematics.js",
   "./src/world.js",
   "./src/environment.js",
@@ -30,7 +32,7 @@ const FILES = [
   "./public/manifest.webmanifest",
 ];
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(FILES)));
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(FILES.map(url=>new Request(url,{cache: "reload"})))));
   self.skipWaiting();
 });
 self.addEventListener("activate", (event) => {

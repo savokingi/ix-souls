@@ -74,7 +74,17 @@ test("campaign exposes 30 separate authored stages and fresh playable data", () 
   assert.ok(unique(stages.map(({ platforms }) => JSON.stringify(
     platforms.map(({ x, y, w }) => [x, y, w]),
   ))));
-  assert.ok(stages.every(({ end }) => end >= 2400 && end <= 3500));
+  for (const stage of stages) {
+    const route = stage.platforms.filter(({ optional }) => !optional);
+    assert.ok(stage.exit.x - stage.spawn.x >= 10_000 && stage.end <= 13_000, stage.title);
+    assert.ok(route.length >= 26 && stage.platforms.length - route.length >= 12, stage.title);
+    assert.equal(route.at(-1).x + route.at(-1).w, stage.end, stage.title);
+    assert.ok(route.every((surface, index) => !index ||
+      surface.x >= route[index - 1].x + route[index - 1].w), stage.title);
+    assert.ok(stage.checkpoints.length >= 6, stage.title);
+    assert.ok(stage.checkpoints.every(({ x }, index) => !index ||
+      x > stage.checkpoints[index - 1].x && x - stage.checkpoints[index - 1].x <= 3100), stage.title);
+  }
   assert.equal(stages.at(-1).interactions[0].kind, "home");
   assert.throws(() => createStage(-1), RangeError);
   assert.throws(() => createStage(STAGES.length), RangeError);
@@ -184,7 +194,10 @@ for (const { index, title } of STAGES) {
         x <= memory.x && memory.x <= x + w && Math.abs(y - 30 - memory.y) < 44),
       `memory ${memory.id} at ${memory.x},${memory.y}`);
     }
-    assert.ok([...reached].some(({ optional }) => optional), "optional branch");
+    const branches = stage.platforms.filter(({ optional }) => optional);
+    for (const branch of branches) {
+      assert.ok(reached.has(branch), `optional branch ${branch.id} at ${branch.x},${branch.y}`);
+    }
   });
 }
 
@@ -201,7 +214,8 @@ test("each escorted kitten can follow the live controller through its entire lev
     // The stand-in waits on the approach side of a gate it cannot open yet.
     player.x = gate ? gate.x - 17 : stage.exit.x;
     player.y = stage.exit.y;
-    for (let frame = 0; frame < 1350 && !adventure.isOpen(kitten.id); frame++) {
+    const directTime = (player.x - kitten.x) / (kitten.speed ?? 155);
+    for (let frame = 0; frame < (directTime + 12) / FRAME && !adventure.isOpen(kitten.id); frame++) {
       adventure.update(player, {}, FRAME);
     }
     assert.ok(adventure.isOpen(kitten.id), `${title}: ${JSON.stringify(adventure.serialize().kittens)}`);

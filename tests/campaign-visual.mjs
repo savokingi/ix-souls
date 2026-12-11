@@ -21,9 +21,13 @@ try{
     const c=canvas.getContext('2d'),world=new CampaignRenderer();
     for(let i=0;i<30;i++){
       const stage=createStage(i),adventure=new Adventure(stage);
-      const focus=stage.entities.find(e=>['crate','rope','basket','boat','kitten','guardian','train','flood','beam','fragile','bell'].includes(e.type))||stage.entities[0];
-      const x=Math.max(80,(focus?.x||stage.end*.5)-120),ground=adventure.groundAt(x,focus?.y||550,220);
-      const player=createPlayer(x,ground?.y||stage.spawn.y);
+      const late=stage.entities.filter(e=>e.id.startsWith('passage-'));
+      const focus=late.find(e=>e.id.startsWith('passage-3'))||late.at(-1)||stage.entities[0];
+      const wanted=(focus?.x||stage.end*.7)-120;
+      const ground=stage.platforms.filter(surface=>!surface.optional&&!surface.adventure&&!surface.requires)
+        .sort((a,b)=>Math.abs(a.x+a.w/2-wanted)-Math.abs(b.x+b.w/2-wanted))[0];
+      const x=Math.max(ground.x+30,Math.min(ground.x+ground.w-30,wanted));
+      const player=createPlayer(x,ground.y);
       for(let f=0;f<60;f++)updateCatRig(player,1/120);
       const view={w:1351.1,h:760,camera:{x:Math.max(0,x-420),y:player.y-540},time:17,zoom:1};
       const state={menu:false,mode:'playing',level:stage,adventure,player,switches:adventure.switches,collected:new Set(),checkpoint:stage.checkpoints[0],particles:[]};
@@ -36,6 +40,6 @@ try{
     }
     return sheet.toDataURL('image/png').split(',')[1];
   });
-  await writeFile('docs/campaign-visual-audit.png',Buffer.from(montage,'base64'));
+  await writeFile('docs/campaign-visual-audit-06.png',Buffer.from(montage,'base64'));
   assert.deepEqual(errors,[]);console.log('Campaign visual harness: all 30 renderer/prop combinations; menu/map captured; no runtime errors.');
 }finally{await browser.close();}

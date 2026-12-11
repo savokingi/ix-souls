@@ -92,7 +92,10 @@ try {
       { x: right.x + right.width / 2, y: right.y + right.height / 2, id: 1 },
     ],
   });
-  await p.waitForTimeout(600);
+  await p.waitForTimeout(200);
+  const earlySpeed = (await p.evaluate(() => window.ixSouls.state)).vx;
+  assert.ok(earlySpeed > 0 && earlySpeed < 190, "Sprint builds speed gradually");
+  await p.waitForTimeout(650);
   assert.ok(
     (await p.evaluate(() => window.ixSouls.state)).vx > 300,
     "Sprint toggle works with one held direction finger",

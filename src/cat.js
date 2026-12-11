@@ -1,12 +1,12 @@
 import { clamp } from "./math.js";
-import { updateCatMotion, sampleCatPose } from "./cat-motion.js";
+import { updateCatMotion, sampleCatPose } from "./cat-motion.js?v=0.6.0";
 import {
   drawTorso,
   drawNeck,
   drawHead,
   drawLimb,
   drawTail,
-} from "./cat-art.js";
+} from "./cat-art.js?v=0.6.0";
 
 // Physics, animation and rendering each own one job. All anatomical motion is
 // evaluated by the same stateful contact planner, including cinematic poses.

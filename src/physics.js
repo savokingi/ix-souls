@@ -5,6 +5,8 @@ export const JUMP_SPEED = 548;
 
 export const WALK_SPEED = 180;
 export const RUN_SPEED = 318;
+const SPRINT_DRAIN = 0.11;
+const RECOVERY_DELAY = 0.85;
 const BODY_HALF_WIDTH = 16;
 const FOOT_REACH = 17;
 const COYOTE_TIME = 0.115;
@@ -22,6 +24,13 @@ export function createPlayer(x = 180, y = 552) {
     vx: 0,
     vy: 0,
     accel: 0,
+    drive: 0,
+    driveDir: 0,
+    driveRun: false,
+    stamina: 1,
+    fatigue: 0,
+    exhausted: false,
+    recovery: 0,
     dir: 1,
     grounded: true,
     motion: "ground",
@@ -65,13 +74,44 @@ function hasClosedCrossing(from, to, platforms, switches) {
 
 function accelerate(p, move, run, dt, slow = false) {
   const reversing = move * p.vx < 0;
-  const response = p.grounded ? (move ? 11 : 16) : move ? 6.5 : 2.8;
-  const rate = p.grounded ? (reversing ? 2700 : move ? 1800 : 2100) : 1050;
-  const target = move * (slow ? 100 : run ? RUN_SPEED : WALK_SPEED);
+  const wantsRun = Boolean(run && !slow && !p.exhausted);
+  if (!move || move !== p.driveDir || wantsRun && !p.driveRun) p.drive = 0;
+  p.driveDir = move;
+  p.driveRun = wantsRun;
+  if (move && p.grounded && !reversing)
+    p.drive = Math.min(1, p.drive + dt / (run && !slow ? 0.52 : 0.32));
+  const sprint = run && !slow && !p.exhausted;
+  const reserve = smooth(0, 0.3, p.stamina);
+  const speed = slow ? 100 : sprint ? lerp(238, RUN_SPEED, reserve) : WALK_SPEED;
+  // Build effort before reaching a full stride. Braking stays responsive.
+  const response = p.grounded ? (move ? 9 : 16) : move ? 6.5 : 2.8;
+  const rate = p.grounded
+    ? reversing ? 2200 : move ? lerp(240, 1100, smooth(0, 1, p.drive)) : 2100
+    : 1050;
+  const target = move * speed;
   const delta = damp(p.vx, target, response, dt) - p.vx;
   p.vx += clamp(delta, -rate * dt, rate * dt);
   if (Math.abs(p.vx) < 0.6) p.vx = 0;
   if (move * p.vx >= 8) p.dir = move;
+}
+
+function updateStamina(p, input, move, dt, oldX, wasGrounded, result) {
+  const speed = dt > 0 ? Math.abs(p.x - oldX) / dt : 0;
+  const sprinting = wasGrounded && !p.ledge && input.run && !input.slow &&
+    !input.down && !p.exhausted && move * p.vx > WALK_SPEED && speed > WALK_SPEED;
+  const spent = (sprinting ? SPRINT_DRAIN * smooth(WALK_SPEED, RUN_SPEED, speed) * dt : 0) +
+    (result.jumped ? 0.045 : 0) + (result.climbed ? 0.025 : 0);
+  if (spent > 0) {
+    p.stamina = Math.max(0, p.stamina - spent);
+    p.recovery = RECOVERY_DELAY;
+  } else {
+    p.recovery = Math.max(0, p.recovery - dt);
+    if (p.grounded && !p.ledge && p.recovery === 0)
+      p.stamina = Math.min(1, p.stamina + dt * (speed < 12 ? 0.2 : 0.1));
+  }
+  if (p.stamina <= 0.01) p.exhausted = true;
+  else if (p.stamina >= 0.32) p.exhausted = false;
+  p.fatigue = damp(p.fatigue, 1 - p.stamina, 2.5, dt);
 }
 
 function findLedge(p, approach, platforms, switches) {
@@ -125,6 +165,7 @@ function stepFreeMovement(p, input, move, dt, platforms, switches, result) {
   }
   p.vy += GRAVITY * dt;
   p.x = Math.max(28, p.x + p.vx * dt);
+  if (p.x === 28 && p.vx < 0) { p.vx = 0; p.drive = 0; }
   p.y += p.vy * dt;
   const forward = p.dir * p.vx > 40 && move !== -p.dir && !input.down;
 
@@ -137,12 +178,14 @@ function stepFreeMovement(p, input, move, dt, platforms, switches, result) {
     if (oldX + BODY_HALF_WIDTH <= s.x && p.x + BODY_HALF_WIDTH > s.x) {
       p.x = s.x - BODY_HALF_WIDTH;
       p.vx = 0;
+      p.drive = 0;
     } else if (
       oldX - BODY_HALF_WIDTH >= s.x + s.w &&
       p.x - BODY_HALF_WIDTH < s.x + s.w
     ) {
       p.x = s.x + s.w + BODY_HALF_WIDTH;
       p.vx = 0;
+      p.drive = 0;
     }
   }
   p.grounded = false;
@@ -259,6 +302,8 @@ function stepLedge(p, input, move, dt, platforms, switches, result) {
 
 export function stepPlayer(p, input, dt, platforms, switches) {
   const oldVx = p.vx;
+  const oldX = p.x;
+  const wasGrounded = p.grounded;
   const move = (input.right ? 1 : 0) - (input.left ? 1 : 0);
   const result = {
     jumped: false,
@@ -271,6 +316,7 @@ export function stepPlayer(p, input, dt, platforms, switches) {
   p.ledgeCooldown = Math.max(0, p.ledgeCooldown - dt);
   if (p.ledge) stepLedge(p, input, move, dt, platforms, switches, result);
   else stepFreeMovement(p, input, move, dt, platforms, switches, result);
+  updateStamina(p, input, move, dt, oldX, wasGrounded, result);
   p.accel = dt > 0 ? (p.vx - oldVx) / dt : 0;
 
   p.landing = damp(p.landing, 0, 13, dt);

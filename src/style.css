@@ -137,6 +137,43 @@ svg {
 .sound-on .mute-slash {
   display: none;
 }
+.stamina {
+  position: absolute;
+  top: 88px;
+  right: 48px;
+  width: 136px;
+  color: #b7c8cd;
+  font-size: 10px;
+  line-height: 1.5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .4s, color .4s;
+}
+.stamina.visible { opacity: 1; }
+.stamina.exhausted { color: #debb8c; }
+.stamina-track {
+  display: block;
+  height: 3px;
+  margin-top: 6px;
+  background: #d7e5df26;
+}
+#stamina-fill {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform .12s linear;
+}
+@media (max-width: 1000px) {
+  .stamina { right: 28px; top: 78px; width: 116px; }
+}
+@media (max-height: 500px) {
+  .stamina { right: 24px; top: 64px; width: 104px; font-size: 9px; }
+  .stamina-track { margin-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamina, #stamina-fill { transition: none; }
+}
 .intro {
   position: absolute;
   left: 8%;

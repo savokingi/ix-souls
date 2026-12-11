@@ -1,5 +1,6 @@
 export const CAMPAIGN_STORAGE='ix-souls-campaign-v2';
-export function emptyProgress(){return {version:2,current:0,unlocked:0,levels:{}};}
+export const ROUTE_REVISION=2;
+export function emptyProgress(){return {version:2,routeRevision:ROUTE_REVISION,current:0,unlocked:0,levels:{}};}
 export function readProgress(storage,count=30){
   try{
     const data=JSON.parse(storage.getItem(CAMPAIGN_STORAGE));
@@ -14,6 +15,13 @@ export function readProgress(storage,count=30){
         checkpoint:Number.isInteger(saved.checkpoint)?Math.max(0,Math.min(20,saved.checkpoint)):0,
         bestTime:Number.isFinite(saved.bestTime)?Math.max(0,Math.min(360000,saved.bestTime)):null,
         adventure:saved.adventure&&typeof saved.adventure==='object'&&JSON.stringify(saved.adventure).length<50000?saved.adventure:null};
+      if(data.routeRevision!==ROUTE_REVISION){
+        // Old checkpoints and speed records describe the former short layouts.
+        // Retain earned unlocks and memories, but start the expanded route safely.
+        progress.levels[i].checkpoint=0;
+        progress.levels[i].adventure=null;
+        progress.levels[i].bestTime=null;
+      }
     }
     return progress;
   }catch{return emptyProgress();}

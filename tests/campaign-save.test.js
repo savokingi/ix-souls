@@ -4,8 +4,15 @@ import {CAMPAIGN_STORAGE,emptyProgress,readProgress,writeProgress} from '../src/
 
 const storageFor=value=>({getItem:key=>{assert.equal(key,CAMPAIGN_STORAGE);return JSON.stringify(value);}});
 
+test('expanded routes retain earned progress and discard incompatible old checkpoint locations',()=>{
+  const progress=readProgress(storageFor({version:2,current:5,unlocked:9,levels:{5:{completed:true,memories:[0,2],checkpoint:3,bestTime:8,adventure:{stage:5,switches:['old']}}}}));
+  assert.equal(progress.current,5);assert.equal(progress.unlocked,9);
+  assert.equal(progress.levels[5].completed,true);assert.deepEqual(progress.levels[5].memories,[0,2]);
+  assert.equal(progress.levels[5].checkpoint,0);assert.equal(progress.levels[5].bestTime,null);assert.equal(progress.levels[5].adventure,null);
+});
+
 test('campaign save validates untrusted browser progress',()=>{
-  const progress=readProgress(storageFor({version:2,current:99,unlocked:99,levels:{
+  const progress=readProgress(storageFor({version:2,routeRevision:2,current:99,unlocked:99,levels:{
     0:{completed:'yes',memories:[0,1,1,2,-1,3,'1',null],checkpoint:999,bestTime:-20,adventure:{stage:'wrong'}},
     29:{completed:true,memories:'invalid',checkpoint:-1,bestTime:'NaN'},
     30:{completed:true,memories:[0]}
