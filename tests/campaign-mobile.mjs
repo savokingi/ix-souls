@@ -16,6 +16,7 @@ try{
   await page.waitForTimeout(500);
   const state=()=>page.evaluate(()=>window.ixSouls.state);
   assert.equal((await state()).touch,true);
+  assert.equal(await page.locator('.touch-move button').count(),2);
   const client=await context.newCDPSession(page);
   const point=async(control,id)=>{const b=await page.locator(`[data-control="${control}"]`).boundingBox();assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=845&&b.y+b.height<=391,control+' within viewport');return{x:b.x+b.width/2,y:b.y+b.height/2,id,radiusX:5,radiusY:5};};
   const right=await point('right',1),jump=await point('jump',2);

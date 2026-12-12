@@ -34,7 +34,7 @@ try {
       await page.click("#start");
       await frames(900);
       assert.equal((await state()).mode, "playing");
-      if (mobile) await page.locator('[data-control="run"]').tap();
+      if (mobile) assert.equal(await page.locator(".touch-move button").count(), 2);
       else await page.keyboard.down("Shift");
 
       const right = page.locator('[data-control="right"]');
@@ -48,7 +48,13 @@ try {
       } else await page.keyboard.down("d");
       await frames(20);
       assert.ok((await state()).vx > 0 && (await state()).vx < 100);
-      await frames(90);
+      if (mobile) {
+        await frames(35);
+        const walking = await state();
+        assert.ok(walking.vx > 150 && walking.vx < 181);
+        assert.equal(walking.stamina, 1);
+        await frames(103);
+      } else await frames(90);
       const running = await state();
       assert.ok(running.vx > 310);
       assert.ok(running.stamina < 1 && running.stamina > 0.95);

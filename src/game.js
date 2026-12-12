@@ -1,15 +1,16 @@
-import './campaign-shell.js?v=0.6.3';
+import './campaign-shell.js?v=0.6.7';
 import {clamp,damp,lerp,random,smooth} from './math.js';
 import {STAGES,createStage} from './campaign.js?v=0.6.4';
 import {Adventure} from './adventure.js?v=0.6.4';
-import {drawAdventure,drawAdventureBackground} from './adventure-art.js?v=0.6.4';
-import {CampaignRenderer} from './campaign-world.js?v=0.6.4';
-import {createPlayer,stepPlayer} from './physics.js?v=0.6.5';
+import {drawAdventure,drawAdventureBackground} from './adventure-art.js?v=0.6.8';
+import {CampaignRenderer} from './campaign-world.js?v=0.6.9';
+import {createPlayer,stepPlayer} from './physics.js?v=0.6.7';
 import {updateStaminaMeter} from './stamina.js';
-import {drawCat,updateCatRig} from './cat.js?v=0.6.4';
+import {drawCat,updateCatRig} from './cat.js?v=0.6.8';
 import {AudioEngine} from './audio.js?v=0.6.4';
 import {wakePose,homePose,WAKE_DURATION,HOME_DURATION} from './cinematics.js';
 import {emptyProgress,readProgress,writeProgress,CAMPAIGN_STORAGE} from './campaign-save.js?v=0.6.4';
+import {FRAME_STEP,CanvasResolution,captureScene,presentScene,followCamera,snapCamera,respawnShade} from './presentation.js?v=0.6.9';
 
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false});
 const audio=new AudioEngine(),world=new CampaignRenderer(),coarse=matchMedia('(pointer:coarse)').matches;
@@ -19,11 +20,14 @@ const state={mode:'menu',menu:true,level:stage,adventure,player:createPlayer(180
   collected:new Set(),checkpoint:stage.checkpoints[0],particles:[],elapsed:0,respawn:0,maxX:0,
   cinemaTime:0,cinemaStartX:0,homeDepth:0,catOpacity:1,chapterTimer:0,noticeTimer:0,screenFade:0,swipeTime:0,memoryCaption:null};
 const view={w:1280,h:760,camera:{x:0,y:0},time:0,zoom:1.9};
+const resolution=new CanvasResolution(canvas);
+let previousScene=null;
 const input={left:false,right:false,jump:false,jumpPressed:false,run:false,slow:false,down:false,interact:false,action:false};
-if(coarse)document.querySelector('.pause-help').innerHTML='Стрелки слева — идти · Двойная стрелка — бег<br>Кнопка тихого шага — красться и прятаться<br>↑ — прыжок / подтянуться · ↓ — отпустить край<br>Кнопка с котом — действие; удерживать и идти — тянуть';
+if(coarse)document.querySelector('.pause-help').innerHTML='Стрелки слева — идти · Удерживай стрелку для разгона<br>Кнопка тихого шага — красться и прятаться<br>↑ — прыжок / подтянуться · ↓ — отпустить край<br>Кнопка с котом — действие, удерживать и идти — тянуть';
 const heldKeys=new Set(),pointers=new Map();
+const touchDrop=document.querySelector('[data-control="down"]');
 let last=0,accumulator=0,muted=false,menuCameraX=0,wakeTarget=0,wakeRestore=false,mapReturn='menu',mapFocus=null;
-let transition=null,saveTimer=0,storageWarned=false;
+let transition=null,saveTimer=0,storageWarned=false,renderedMode=null;
 
 const cameraLeft=()=>-Math.min(188,view.w*.18);
 
@@ -46,15 +50,17 @@ function safeSave(){
 }
 function resize(){
   const rect=canvas.getBoundingClientRect();
-  const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_000_000/Math.max(1,rect.width*rect.height)));
-  canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);
+  resolution.resize(rect.width,rect.height,devicePixelRatio||1);
+  previousScene=null;
+  renderedMode=null;
   view.w=Math.max(500,760*rect.width/Math.max(1,rect.height));view.h=760;
   if(state.menu){menuCameraX=180-view.w*.67;view.camera.x=menuCameraX;}
 }
 window.addEventListener('resize',resize);resize();
 function clearInput(){
   heldKeys.clear();pointers.clear();for(const key of Object.keys(input))input[key]=false;
-  for(const button of document.querySelectorAll('[data-control]')){button.classList.remove('active');if(['run','slow'].includes(button.dataset.control))button.setAttribute('aria-pressed','false');}
+  state.player.touchRunTime=0;
+  for(const button of document.querySelectorAll('[data-control]')){button.classList.remove('active');if(button.dataset.control==='slow')button.setAttribute('aria-pressed','false');}
 }
 function notice(text,duration=4){
   if(!text)return;
@@ -105,7 +111,7 @@ function loadStage(index,restore=true){
   state.particles=[];state.respawn=0;state.cinemaTime=0;state.homeDepth=0;state.catOpacity=1;state.swipeTime=0;
   state.memoryCaption=null;$('memory-caption').textContent='';
   state.noticeTimer=0;$('notice').classList.remove('visible');
-  view.zoom=1;view.camera.x=Math.max(cameraLeft(),spawn.x-view.w*.36);view.camera.y=spawn.y-540;
+  view.zoom=1;snapCamera(view,Math.max(cameraLeft(),spawn.x-view.w*.36),spawn.y-540);
   progress.current=index;setPlayUI();showStage();safeSave();
   $('scene').focus({preventScroll:true});
 }
@@ -151,7 +157,7 @@ function respawn(message='Фонарь рядом. Попробуем друго
   if(cp&&stage.checkpoints.includes(cp)&&cp.x>state.checkpoint.x)state.checkpoint=cp;
   adventure.reset();state.switches=adventure.switches;
   state.player=createPlayer(state.checkpoint.x,state.checkpoint.y);state.respawn=.7;state.swipeTime=0;
-  view.camera.x=Math.max(cameraLeft(),state.player.x-view.w*.36);view.camera.y=state.player.y-540;
+  snapCamera(view,Math.max(cameraLeft(),state.player.x-view.w*.36),state.player.y-540);
   clearInput();notice(message,3);safeSave();
 }
 function completeStage(){
@@ -277,11 +283,12 @@ for(const button of document.querySelectorAll('[data-control]')){
   const control=button.dataset.control;
   button.addEventListener('pointerdown',e=>{
     if(state.mode!=='playing')return;e.preventDefault();audio.unlock();button.setPointerCapture(e.pointerId);
-    if(control==='run'||control==='slow'){input[control]=!input[control];button.classList.toggle('active',input[control]);button.setAttribute('aria-pressed',String(input[control]));return;}
+    if(control==='slow'){input.slow=!input.slow;button.classList.toggle('active',input.slow);button.setAttribute('aria-pressed',String(input.slow));return;}
     pointers.set(e.pointerId,control);button.classList.add('active');if(control==='jump')input.jumpPressed=true;if(control==='interact')input.action=true;input[control]=true;
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(name,e=>{
-    if(control==='run'||control==='slow')return;pointers.delete(e.pointerId);
+    if(control==='slow')return;pointers.delete(e.pointerId);
+    if((control==='left'||control==='right')&&![...pointers.values()].includes(control))state.player.touchRunTime=0;
     input[control]=[...pointers.values()].includes(control)||[...heldKeys].some(k=>keymap[k]===control);if(!input[control])button.classList.remove('active');
   });
 }
@@ -320,7 +327,8 @@ function update(dt){
   state.elapsed+=dt;state.respawn=Math.max(0,state.respawn-dt);const p=state.player;
   p.crouch=damp(p.crouch||0,input.slow||input.down&&p.grounded?1:0,13,dt);
   if(state.respawn<=.34){
-    const controls={...input,slow:input.slow||input.down&&p.grounded};
+    const autoRun=pointers.size>0&&[...pointers.values()].some(control=>control==='left'||control==='right');
+    const controls={...input,autoRun,slow:input.slow||input.down&&p.grounded};
     const events=adventure.update(p,controls,dt);
     p.tug=adventure.tug||(adventure.grab?.entity?.type==='crate' ? .4 : 0);
     if(events.notice)notice(events.notice);
@@ -360,17 +368,16 @@ function update(dt){
     $('memory-caption').textContent=memory.text;
     safeSave();
   }
-  state.chapterTimer=Math.max(0,state.chapterTimer-dt);if(state.chapterTimer===0)$('chapter-card').classList.remove('show');
-  state.noticeTimer=Math.max(0,state.noticeTimer-dt);if(state.noticeTimer===0)$('notice').classList.remove('visible');
-  const prompt=adventure.activePrompt(p);
-  const tutorial=stage.index===0&&state.elapsed<8&&state.maxX-stage.spawn.x<240;
-  const hint=p.motion==='hang'?'Пробел — подтянуться · S — отпустить край':prompt||(tutorial?(coarse?'Удерживай ↑ для высокого прыжка':'A / D — идти · Пробел — прыгнуть'):'');
-  const hintText=coarse?hint.replace(/Пробел/g,'↑').replace(/S — отпустить/g,'↓ — отпустить').replace(/Удерживай (?:Ctrl|S),?/g,'Включи тихий шаг,').replace(/\bE\b/g,'кнопку с котом'):hint;
-  if($('hint').textContent!==hintText)$('hint').textContent=hintText;
-  $('hint').hidden=!hintText;
-  document.querySelector('[data-control="down"]').hidden=p.motion!=='hang';
+  if(state.chapterTimer>0){
+    state.chapterTimer=Math.max(0,state.chapterTimer-dt);
+    if(state.chapterTimer===0)$('chapter-card').classList.remove('show');
+  }
+  if(state.noticeTimer>0){
+    state.noticeTimer=Math.max(0,state.noticeTimer-dt);
+    if(state.noticeTimer===0)$('notice').classList.remove('visible');
+  }
   for(const part of state.particles){part.life-=dt;part.x+=part.vx*dt;part.y+=part.vy*dt;part.vy+=35*dt;}state.particles=state.particles.filter(part=>part.life>0);
-  view.camera.x=damp(view.camera.x,clamp(p.x-view.w*.36+p.vx*.12,cameraLeft(),Math.max(0,stage.end-view.w+90)),3.8,dt);
+  followCamera(view,p.x-view.w*.36,p.vx,cameraLeft(),Math.max(0,stage.end-view.w+90),dt);
   view.camera.y=damp(view.camera.y,clamp(p.y-540,-200,110),2.1,dt);
   const shelter=adventure.rainShelter;
   const rain=shelter ? adventure.rainStrength*smooth(480,130,Math.abs(shelter.x-p.x))
@@ -378,7 +385,18 @@ function update(dt){
   audio.update(dt,{footfalls:p.rig?.touchdowns||[],biome:['forest','garden','mills'].includes(stage.region)?'forest':'roofs',speed:p.vx,grounded:p.grounded,rain});
   saveTimer+=dt;if(saveTimer>=2){saveTimer=0;safeSave();}
 }
-function render(){
+function updateHints(p){
+  const prompt=adventure.activePrompt(p);
+  const tutorial=stage.index===0&&state.elapsed<8&&state.maxX-stage.spawn.x<240;
+  const hint=p.motion==='hang'?'Пробел — подтянуться · S — отпустить край':prompt||(tutorial?(coarse?'Удерживай стрелку для разгона · ↑ — прыжок':'A / D — идти · Пробел — прыгнуть'):'');
+  const hintText=coarse?hint.replace(/Пробел/g,'↑').replace(/S — отпустить/g,'↓ — отпустить').replace(/Удерживай (?:Ctrl|S),?/g,'Включи тихий шаг,').replace(/\bE\b/g,'кнопку с котом'):hint;
+  const label=$('hint');
+  if(label.textContent!==hintText)label.textContent=hintText;
+  if(label.hidden===Boolean(hintText))label.hidden=!hintText;
+  const hanging=p.motion==='hang';
+  if(touchDrop.hidden===hanging)touchDrop.hidden=!hanging;
+}
+function render(view,state){
   updateStaminaMeter(state.player,state.mode);
   ctx.setTransform(canvas.width/view.w,0,0,canvas.height/view.h,0,0);ctx.save();
   if(view.zoom!==1){const anchorX=view.w*.67;ctx.translate(anchorX,552);ctx.scale(view.zoom,view.zoom);ctx.translate(-anchorX,-552);}
@@ -391,13 +409,27 @@ function render(){
   drawCat(ctx,state.player,view.time,{sleep:state.mode==='menu'||state.mode==='map'&&state.menu?1:waking?.sleep||0,stretch:waking?.stretch||0,opacity:state.catOpacity,light:world.catLight});ctx.restore();
   if(state.mode==='homecoming'||state.mode==='ending')world.homeForeground(ctx,view,state);
   ctx.restore();
-  if(state.respawn>0){ctx.fillStyle=`rgba(3,8,24,${Math.sin(clamp(state.respawn/.7,0,1)*Math.PI)*.82})`;ctx.fillRect(0,0,view.w,view.h);}
+  if(state.respawn>0){ctx.fillStyle=`rgba(3,8,24,${respawnShade(state.respawn)})`;ctx.fillRect(0,0,view.w,view.h);}
   if(state.screenFade>0){ctx.fillStyle=`rgba(3,8,24,${state.screenFade})`;ctx.fillRect(0,0,view.w,view.h);}
 }
 function frame(now){
-  const dt=Math.min((now-(last||now))/1000,.05);last=now;
-  if(!['paused','map','complete','ending'].includes(state.mode)){view.time+=dt;accumulator+=dt;while(accumulator>=1/120){update(1/120);accumulator-=1/120;}}
-  render();requestAnimationFrame(frame);
+  const interval=(now-(last||now))/1000;
+  const dt=clamp(interval,0,.05);last=now;
+  const active=!['paused','map','complete','ending'].includes(state.mode);
+  if(active){
+    view.time+=dt;accumulator+=dt;
+    while(accumulator>=FRAME_STEP){
+      if(accumulator<2*FRAME_STEP)previousScene=captureScene(view,state);
+      update(FRAME_STEP);accumulator-=FRAME_STEP;
+    }
+  }else previousScene=null;
+  if(state.mode==='playing')updateHints(state.player);
+  if(active||renderedMode!==state.mode){
+    if(state.mode==='playing')resolution.sample(interval,Math.abs(view.cameraVelocity)>195);
+    const shown=presentScene(view,state,previousScene,accumulator/FRAME_STEP);
+    render(shown.view,shown.state);renderedMode=state.mode;
+  }
+  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 if('serviceWorker'in navigator&&!['localhost','127.0.0.1'].includes(location.hostname))navigator.serviceWorker.register('./sw.js').catch(()=>{});

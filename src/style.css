@@ -784,9 +784,6 @@ body:not(.playing) .wordmark {
   opacity: 0;
   pointer-events: none;
 }
-.sprint-touch {
-  margin-left: 4px;
-}
 .touch-move {
   gap: 12px;
 }
@@ -834,11 +831,6 @@ body:not(.playing) .wordmark {
   .touch-move,
   .touch-actions {
     gap: 10px;
-  }
-  .touch-controls .sprint-touch {
-    width: 40px;
-    height: 40px;
-    margin-left: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

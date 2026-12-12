@@ -10,8 +10,9 @@ const LIMBS = [
 const SCRATCH_PAW = LIMBS.findIndex((limb) => limb.front && !limb.far);
 const SCRATCH_REACH_TIME = 0.145;
 const SCRATCH_DURATION = 0.29;
+const IDLE_CYCLE = 15;
 const GAITS = {
-  walk: { groups: [[2], [3], [0], [1]], beats: [0.25, 0.25, 0.25, 0.25] },
+  walk: { groups: [[2], [3], [0], [1]] },
   trot: {
     groups: [
       [0, 3],
@@ -37,7 +38,8 @@ function motionOf(p) {
 function directionAt(rig, horizon = 0) {
   const turn = rig.turn;
   if (!turn) return { x: rig.direction, depth: 0 };
-  const theta = Math.PI * ease((turn.elapsed + horizon) / turn.duration);
+  const progress = (turn.elapsed + horizon * turn.rate) / turn.duration;
+  const theta = Math.PI * smooth(0, 1, progress);
   return { x: turn.from * Math.cos(theta), depth: Math.sin(theta) };
 }
 
@@ -61,7 +63,7 @@ function footGoal(p, rig, i, orientation = directionAt(rig), sit = rig.sitBlend)
   x = lerp(x, limb.front ? 11 + stagger : 8 + stagger, sit);
   x = lerp(x, limb.front ? 26 + stagger : 3 + stagger, rig.sleep);
   y -= rig.sleep * (limb.front ? 1 : 3);
-  if (limb.front) x += rig.stretch * 17;
+  if (limb.front) x += Math.max(rig.stretch * 17, rig.idleStretch * 33);
   return worldPaw(p, limb, x, y, orientation);
 }
 
@@ -91,12 +93,26 @@ function createRig(p) {
     restMotion: 0,
     settle: 0,
     gaze: 0,
+    lookAround: 0,
+    sniff: 0,
+    idleStretch: 0,
+    grooming: null,
+    groomLean: 0,
+    mouthOpen: 0,
     anticipation: 0,
     sink: 0,
     pitch: 0,
     weight: 0,
+    shoulderGlide: 0,
+    hipGlide: 0,
+    shoulderLift: 0,
+    hipLift: 0,
+    headStride: 0,
+    headCarriage: 0,
     spinePulse: 0,
     curvature: 0,
+    tailSpeed: Math.abs(p.vx || 0),
+    tailYaw: sign,
     tailLift: 0,
     tailFollow: 0,
     tailCurl: 0,
@@ -146,10 +162,13 @@ function plant(rig, index, x, y, kind = "step") {
   rig.touchdowns.push({ index, front, far, x, y, kind });
 }
 
-function swingPoint(start, target, progress, height, velocity, duration = 0) {
+function swingPoint(start, target, progress, height, velocity, duration = 0, liftPeak = 0.5) {
   const t = clamp(progress, 0, 1);
   const position = mixPoint(start, target, ease(t));
-  const lift = 4 * t * (1 - t);
+  const arch = t < liftPeak
+    ? 0.5 * t / liftPeak
+    : 0.5 + 0.5 * (t - liftPeak) / (1 - liftPeak);
+  const lift = 4 * arch * (1 - arch);
   position.y -= height * lift * lift * lift;
   if (velocity) {
     const carry = t * (1 - t) ** 3 * (1 + 3 * t) * duration;
@@ -159,12 +178,13 @@ function swingPoint(start, target, progress, height, velocity, duration = 0) {
   return position;
 }
 
-function beginSwing(paw, target, duration, height, kind = "step") {
+function beginSwing(paw, target, duration, height, kind = "step", liftPeak = 0.5) {
   paw.swing = {
     start: positionOf(paw),
     target,
     duration,
     height,
+    liftPeak,
     kind,
     elapsed: 0,
   };
@@ -190,6 +210,7 @@ function stepSwings(rig, dt) {
         swing.height,
         swing.velocity,
         swing.duration,
+        swing.liftPeak,
       );
       swing.lastVelocity =
         dt > 0 ? point((next.x - paw.wx) / dt, (next.y - paw.wy) / dt) : null;
@@ -219,14 +240,21 @@ function desiredGait(p, rig) {
   return "walk";
 }
 
-function schedule(gait, speed) {
+function schedule(gait, speed, crouch = 0) {
   if (gait === "walk") {
-    const cycle = lerp(0.69, 0.36, smooth(12, 186, speed));
+    const pace = smooth(35, 185, speed);
+    const stride = 48 + speed * 0.19;
+    const cycle = clamp(stride / Math.max(1, speed), 0.42, 1.18) * (1 - crouch * 0.07);
+    // Same-side hind touch precedes the fore touch. The intervals are more
+    // even in a low approach, and stance takes longer at lower speeds.
+    const sameSide = lerp(lerp(0.25, 0.17, pace), 0.25, crouch);
     return {
       cycle,
-      swing: cycle * 0.36,
-      advance: speed * cycle * 0.31,
-      lift: 4.7,
+      swing: cycle * (lerp(0.29, 0.38, pace) - 0.026 * crouch),
+      advance: speed * cycle * 0.30,
+      lift: lerp(4.5, 5.2, pace) - 1.35 * crouch,
+      liftPeak: lerp(0.39, 0.43, pace),
+      sameSide,
     };
   }
   if (gait === "trot") {
@@ -264,12 +292,11 @@ function gaitTarget(p, rig, i, profile, duration) {
   const fore = rig.feet[limb.fore];
   // The hind paw follows the forepaw's previous print on the same side.
   const registered = (fore.registeredX - goal.x) * forward;
-  if (
-    fore.contactAge > 0.06 &&
-    fore.contactAge < 0.84 &&
-    Math.abs(registered) < 14
-  ) {
-    goal.x = lerp(goal.x, fore.registeredX - forward * 0.7, 0.87);
+  if (fore.contactAge > 0.06 && fore.contactAge < profile.cycle
+    && Math.abs(fore.registeredY - goal.y) < 5) {
+    const limit = 16 + (p.crouch || 0) * 7;
+    const registration = (1 - smooth(8, limit, Math.abs(registered))) * 0.92;
+    goal.x = lerp(goal.x, fore.registeredX - forward * 0.6, registration);
   }
   return goal;
 }
@@ -342,15 +369,20 @@ function reposition(p, rig, dt) {
   }
   if (move >= 0) {
     const goal = goalFor(move);
+    const paw = rig.feet[move];
     if (turning) {
       goal.x +=
         (p.vx || 0) * duration +
         clamp(p.accel || 0, -1800, 1800) * duration ** 2 * 0.38;
     }
+    // Let a paw still braced behind the pivot take a full stride to catch up.
+    const swingTime = turning && !rig.scratch
+      ? clamp(length(positionOf(paw), goal) / 395, duration, 0.2)
+      : duration;
     beginSwing(
-      rig.feet[move],
+      paw,
       goal,
-      duration,
+      swingTime,
       turning ? 6.1 : 4.05,
       turning ? "turn" : "settle",
     );
@@ -384,7 +416,7 @@ function adjustSwings(p, rig, input) {
       );
       target.x += displacement + follow;
     } else {
-      target = gaitTarget(p, rig, i, schedule(rig.gait, rig.speed), remaining);
+      target = gaitTarget(p, rig, i, schedule(rig.gait, rig.speed, p.crouch), remaining);
     }
     if (length(target, swing.target) > (reversing ? 13 : settling ? 11 : 19)) {
       // Replanning a lifted paw carries its current velocity into the new path.
@@ -394,6 +426,7 @@ function adjustSwings(p, rig, input) {
         duration: remaining,
         elapsed: 0,
         height: swing.height * 0.4,
+        liftPeak: swing.liftPeak,
         velocity: swing.lastVelocity || swing.velocity,
         kind: swing.kind,
       };
@@ -409,7 +442,7 @@ function walkPaws(p, rig, dt) {
     return;
   }
   const { groups, beats } = GAITS[gait];
-  const profile = schedule(gait, rig.speed);
+  const profile = schedule(gait, rig.speed, p.crouch);
   rig.phase += dt / profile.cycle;
   rig.nextLift -= dt;
   const forced = supportLimit(p, rig);
@@ -431,10 +464,16 @@ function walkPaws(p, rig, dt) {
       gaitTarget(p, rig, i, profile, duration),
       duration,
       clearance,
+      "step",
+      profile.liftPeak,
     );
   }
   if (!emergency) {
-    rig.nextLift = profile.cycle * beats[rig.beat];
+    const interval = gait === "walk"
+      ? rig.beat % 2 === 0 ? profile.sameSide : 0.5 - profile.sameSide
+      : beats[rig.beat];
+    rig.nextLift += profile.cycle * interval;
+    rig.nextLift = Math.max(dt, rig.nextLift);
     rig.beat = (rig.beat + 1) % groups.length;
   }
 }
@@ -632,17 +671,40 @@ function updateBody(p, rig, dt, context) {
   const speed = rig.speed;
   let fore = 0;
   let hind = 0;
+  let foreLoad = 0;
+  let hindLoad = 0;
   for (let i = 0; i < LIMBS.length; i++) {
-    if (rig.feet[i].stance) {
-      if (LIMBS[i].front) fore++;
-      else hind++;
-    }
+    const paw = rig.feet[i];
+    if (!paw.stance) continue;
+    const load = smooth(0, 0.043, paw.contactAge);
+    if (LIMBS[i].front) { fore++; foreLoad += load; }
+    else { hind++; hindLoad += load; }
   }
-  const support = (fore - hind) * 0.5;
-  const pulse =
-    rig.mode === "ground" && rig.gait === "gallop"
-      ? Math.cos(rig.phase * TAU - 0.8)
-      : 0;
+  const support = (foreLoad - hindLoad) * 0.5;
+  const galloping = rig.mode === "ground" && rig.gait === "gallop";
+  const crouch = p.crouch || 0;
+  const stride = rig.mode === "ground" && GAITS[rig.gait]
+    ? smooth(20, 118, speed) * (1 - rig.sitBlend) * (1 - 0.28 * crouch) : 0;
+  const nearFront = rig.feet[3], nearHind = rig.feet[2];
+  const farFront = rig.feet[1], farHind = rig.feet[0];
+  const side = rig.facing;
+  // Lengthen the back as the legs reach apart and flex it as they gather.
+  // The actual paw spacing stays in phase even after a change of gait.
+  const reach = 0.5 * (nearFront.wx + farFront.wx - nearHind.wx - farHind.wx) * side;
+  const pulse = galloping ? clamp((reach - 48) / 28, -1, 1) : 0;
+  const sweep = (paw, farPaw, neutral) =>
+    clamp(((lerp(farPaw.wx, paw.wx, 0.78) - p.x) * side - neutral) / 30, -1, 1);
+  const lift = (paw, farPaw) =>
+    lerp(smooth(1, 7.2, p.y - farPaw.wy), smooth(1, 7.2, p.y - paw.wy), 0.84);
+  const frontSweep = sweep(nearFront, farFront, 21);
+  const hindSweep = sweep(nearHind, farHind, -25);
+  rig.shoulderGlide = damp(rig.shoulderGlide, stride * frontSweep, 20, dt);
+  rig.hipGlide = damp(rig.hipGlide, stride * hindSweep, 17, dt);
+  rig.shoulderLift = damp(rig.shoulderLift, stride * lift(nearFront, farFront), 18, dt);
+  rig.hipLift = damp(rig.hipLift, stride * lift(nearHind, farHind), 16, dt);
+  const nod = rig.gait === "walk" ? Math.sin(2 * TAU * rig.phase - 0.55) * stride : 0;
+  rig.headStride = damp(rig.headStride, nod * (1 - 0.55 * crouch), 19, dt);
+  rig.headCarriage = damp(rig.headCarriage, stride, 12, dt);
   const landing = rig.landing;
   const sign = rig.facing;
   const brake = clamp(((p.accel || 0) * sign) / 2000, -1, 1);
@@ -662,7 +724,7 @@ function updateBody(p, rig, dt, context) {
   rig.weight = damp(rig.weight, support * loaded, 18, dt);
   rig.sink = damp(
     rig.sink,
-    compress * 6 +
+    compress * 8 +
       loaded * (fore + hind === 0 ? -1.35 : 0.65) +
       rig.anticipation * 5,
     22,
@@ -671,7 +733,7 @@ function updateBody(p, rig, dt, context) {
   rig.pitch = damp(
     rig.pitch,
     supported
-      ? -brake * 0.04 + support * 0.045 + compress * 0.065
+      ? -brake * 0.075 + support * 0.064 + compress * 0.1
       : clamp((p.vy || 0) / 4200, -0.17, 0.16),
     12,
     dt,
@@ -679,12 +741,15 @@ function updateBody(p, rig, dt, context) {
   rig.spinePulse = damp(rig.spinePulse, pulse, 16, dt);
   rig.curvature = damp(
     rig.curvature,
-    rig.gait === "gallop" ? -pulse * .58 : support * 0.14,
+    galloping ? -pulse * 0.82
+      : support * 0.22 + (rig.hipLift - rig.shoulderLift) * 0.29,
     13,
     dt,
   );
   const air = rig.mode === "air";
   const ledge = rig.mode === "hang" || rig.mode === "climb";
+  rig.tailSpeed = damp(rig.tailSpeed, speed, 5.5, dt);
+  rig.tailYaw = damp(rig.tailYaw, directionAt(rig).x, 13, dt);
   rig.tailLift = damp(
     rig.tailLift,
     speed * 0.015 -
@@ -701,6 +766,10 @@ function updateBody(p, rig, dt, context) {
     dt,
   );
   rig.tailCurl = damp(rig.tailCurl, rig.sleep * (1 - rig.stretch), 7, dt);
+}
+
+function poseEnvelope(age, start, peak, release, end) {
+  return smooth(start, peak, age) * (1 - smooth(release, end, age));
 }
 
 function updateRest(p, rig, dt, context) {
@@ -736,6 +805,46 @@ function updateRest(p, rig, dt, context) {
     8,
     dt,
   );
+  const gestures = idle && !context.reducedMotion && !rig.riding;
+  const phase = age % IDLE_CYCLE;
+  const look = gestures ? poseEnvelope(phase, 1.65, 2.1, 2.62, 3.21) : 0;
+  const yawn = gestures ? poseEnvelope(phase, 8.15, 8.63, 8.96, 9.42) : 0;
+  const stretch = gestures ? poseEnvelope(phase, 10.83, 11.95, 12.59, 13.65) : 0;
+  const creeping = playing && !context.reducedMotion && rig.mode === "ground"
+    && !rig.riding && !rig.scratch && !rig.turn
+    ? smooth(0.52, 0.93, p.crouch || 0) : 0;
+  const scent = creeping * (1 - smooth(18, 60, rig.speed))
+    * (0.32 + 0.68 * Math.max(0, Math.sin(rig.elapsed * 7.6)) ** 4);
+  rig.lookAround = damp(rig.lookAround, look, 14, dt);
+  rig.mouthOpen = damp(rig.mouthOpen, yawn, 18, dt);
+  rig.sniff = damp(rig.sniff, scent, 15, dt);
+  rig.idleStretch = damp(rig.idleStretch, stretch * 0.96, 13, dt);
+}
+
+function groomPaw(p, rig, context) {
+  const phase = rig.idleTime % IDLE_CYCLE;
+  const raised = poseEnvelope(phase, 4.12, 4.68, 5.67, 6.15);
+  const paw = rig.feet[SCRATCH_PAW];
+  const eligible = raised > 0 && !context.reducedMotion && !rig.riding
+    && !rig.scratch && rig.sitBlend > 0.91;
+  if (eligible && (rig.grooming || rig.feet.every((foot) => foot.stance))) {
+    rig.grooming ??= { start: positionOf(paw), raised: 0 };
+    const lick = poseEnvelope(phase, 4.66, 4.83, 5.46, 5.7)
+      * Math.sin((phase - 4.66) * 26);
+    const muzzle = worldPaw(p, LIMBS[SCRATCH_PAW], 15 + lick * 4, -46 - lick * 2,
+      directionAt(rig));
+    const at = mixPoint(rig.grooming.start, muzzle, raised);
+    rig.grooming.raised = raised;
+    paw.wx = at.x;
+    paw.wy = at.y;
+    paw.stance = false;
+    return true;
+  }
+  if (rig.grooming) {
+    rig.grooming = null;
+    beginSwing(paw, footGoal(p, rig, SCRATCH_PAW), 0.16, 1.5, "settle");
+  }
+  return false;
 }
 
 function prepareScratch(p, rig, dt, event) {
@@ -822,12 +931,19 @@ function scratchPaw(p, rig, dt) {
 function advanceFacing(p, rig, dt, input) {
   const intent = (input?.right ? 1 : 0) - (input?.left ? 1 : 0);
   const speed = Math.abs(p.vx || 0);
-  const desired = rig.scratch?.dir || (speed < 105 && intent === -rig.direction ? intent : p.dir);
+  const requested = rig.scratch?.dir || intent;
+  const desired = rig.scratch?.dir || (speed < 124 && intent === -rig.direction ? intent : p.dir);
   if (rig.turn) {
-    const acceleratingAway = -(p.vx || 0) * rig.turn.from;
-    rig.turn.elapsed += dt * (1 + smooth(30, 210, acceleratingAway) * 0.34);
-    if (rig.turn.elapsed >= rig.turn.duration) {
-      rig.direction = -rig.turn.from;
+    const turn = rig.turn;
+    const acceleratingAway = -(p.vx || 0) * turn.from;
+    // Let a new direction unwind the same pivot if the input changes midway.
+    const rate = requested === turn.from ? -1 : 1 + smooth(30, 210, acceleratingAway) * 0.18;
+    turn.rate = damp(turn.rate, rate, 28, dt);
+    turn.elapsed += dt * turn.rate;
+    if (turn.elapsed >= turn.duration) {
+      rig.direction = -turn.from;
+      rig.turn = null;
+    } else if (turn.elapsed <= 0) {
       rig.turn = null;
     }
   } else if (desired && desired !== rig.direction) {
@@ -835,7 +951,8 @@ function advanceFacing(p, rig, dt, input) {
     rig.turn = {
       from: rig.direction,
       elapsed: 0,
-      duration: lerp(0.26, 0.21, smooth(10, 105, speed)) - airAdjustment,
+      rate: 1,
+      duration: rig.scratch ? 0.23 : lerp(0.32, 0.285, smooth(10, 124, speed)) - airAdjustment,
     };
   }
 }
@@ -946,7 +1063,7 @@ export function updateCatMotion(p, dt, context = {}) {
     !context.input?.right &&
     !context.input?.jumpPressed;
   const idleSit = Number.isFinite(context.attention)
-    ? smooth(0.83, 1.39, rig.idleTime)
+    ? smooth(0.83, 1.39, rig.idleTime) * (1 - smooth(0, 0.6, rig.idleStretch))
     : (p.sit || 0);
   const sit = ridingIdle ? 1 : idleSit;
   const sitTarget =
@@ -979,13 +1096,15 @@ export function updateCatMotion(p, dt, context = {}) {
       if (rig.landing.elapsed > 0.22) rig.landing = null;
     }
     if (!rig.landing || rig.landing.elapsed >= 0.097) {
-      if (!scratchPaw(p, rig, dt)) walkPaws(p, rig, dt);
+      if (!groomPaw(p, rig, context) && !scratchPaw(p, rig, dt)) walkPaws(p, rig, dt);
     }
   } else if (mode === "air") {
+    rig.grooming = null;
     if (!rig.airborne)
       takeOff(rig, context.events?.jumped ?? (p.vy || 0) < -100);
     airPaws(p, rig, dt, context);
   } else {
+    rig.grooming = null;
     if (!rig.ledge) enterLedge(p, rig);
     ledgePaws(p, rig, dt);
   }
@@ -1001,6 +1120,7 @@ export function updateCatMotion(p, dt, context = {}) {
     35,
     dt,
   );
+  rig.groomLean = damp(rig.groomLean, rig.grooming?.raised ?? 0, 20, dt);
   updateBody(p, rig, dt, context);
   for (const paw of rig.feet) {
     paw.x = (paw.wx - p.x) * rig.facing;
@@ -1071,6 +1191,10 @@ function limbPose(paw, bodyRoot, foot, limb, compact, turning, mode) {
     lerp(root.x, foot.x, .55) + (front ? -4 : 7),
     Math.min(root.y + 8, foot.y - 7),
   );
+  const swing = paw.swing;
+  const progress = swing?.kind === "step" ? swing.elapsed / swing.duration : 0;
+  const toeCurl = poseEnvelope(progress, 0.03, 0.28, 0.43, 0.82)
+    * smooth(0, 3.2, -foot.y - 1) * (front ? 0.56 : 0.43);
   return {
     root,
     knee: mixPoint(joint, restingJoint, compact),
@@ -1082,6 +1206,7 @@ function limbPose(paw, bodyRoot, foot, limb, compact, turning, mode) {
     anchor: paw.anchor,
     anchorY: paw.anchorY,
     turnProfile: profile,
+    toeCurl,
   };
 }
 
@@ -1090,23 +1215,25 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   const hanging = rig.mode === "hang" || rig.mode === "climb";
   const { depart, tuck, reach } = jumpShape(p, rig, rig.airborne?.distance);
   const extension =
-    rig.spinePulse * (rig.mode === "ground" ? 1 : 0) +
-    (air ? depart * 0.52 - tuck * 0.66 + reach * 0.42 : 0);
+    rig.spinePulse * (rig.mode === "ground" ? 1.4 : 0) +
+    (air ? depart * 0.8 - tuck * 0.82 + reach * 0.47 : 0);
   const breathing = Math.sin(time * 1.58) * lerp(0.21, 0.65, sleep);
-  const weight = rig.weight;
-  const pitch = rig.pitch;
+  const pivot = rig.turn ? 1 - smooth(0, 0.67, Math.abs(directionAt(rig).x)) : 0;
+  const weight = rig.weight * (1 - 0.68 * pivot);
+  const pitch = rig.pitch * (1 - 0.7 * pivot);
   const sink = rig.sink;
   let hips = point(
-    -24 - extension * 3.8 + (air ? reach * 2.5 : 0),
-    -36 + sink + pitch * -24 + weight * 1.8,
+    -24 - extension * 5 + rig.hipGlide * 2.8 + (air ? reach * 2.5 : 0),
+    -36 + sink - pitch * 24 - weight * 2.6 - rig.hipLift * 3.9,
   );
   let shoulder = point(
-    23 + extension * 3.2 + weight * 0.65,
-    -39 + sink * 0.77 + pitch * 23 - weight * 1.9,
+    23 + extension * 4.5 + rig.shoulderGlide * 4.8 + weight * 0.95,
+    -39 + sink * 0.83 + pitch * 23 + weight * 2.4 - rig.shoulderLift * 4.2,
   );
   let head = point(
-    37 + extension * 1.8,
-    -49 + sink * 0.29 + pitch * 12 - (air ? depart * 1.8 : 0),
+    37 + extension * 2.6 + rig.shoulderGlide * 1.6 + rig.headCarriage * 4.4,
+    -49 + sink * 0.31 + pitch * 9 + rig.headStride * 0.65
+      + rig.headCarriage * 7.2 - (air ? depart * 2.9 : 0),
   );
   if (air) {
     hips.y += depart * 3.9 - tuck * 1.8;
@@ -1126,6 +1253,8 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   shoulder.y += 15.8 * stretch;
   head.x += 10.1 * stretch;
   head.y += 18.5 * stretch;
+  shoulder.y += 3.8 * rig.idleStretch;
+  head.y += 9 * rig.idleStretch;
   const restBreath = rig.restMotion * Math.sin(rig.elapsed * 2.45);
   hips.y += rig.settle * 2.9 - restBreath * 0.44;
   shoulder.y += rig.settle * 2.0 - restBreath * 1.18;
@@ -1135,16 +1264,20 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   shoulder.y += rig.scratchLean * 4.5;
   head.x += rig.scratchLean * 5.5;
   head.y += rig.scratchLean * 5;
+  shoulder.x += rig.groomLean * 2.4 - rig.lookAround * 1.3;
+  shoulder.y += rig.groomLean * 2.7;
+  head.x += rig.groomLean * 6 - rig.lookAround * 4 + rig.sniff * 2.6;
+  head.y += rig.groomLean * 8 - rig.lookAround * 2.7 - rig.mouthOpen * 4 + rig.sniff * 4.1;
   const crouch=clamp(p.crouch||0,0,1)*(1-sleep)*(1-sit);
-  hips.y+=crouch*4.5;shoulder.y+=crouch*8;head.y+=crouch*8.5;
+  hips.y += crouch * 7.3;
+  shoulder.y += crouch * 10.1;
+  head.y += crouch * 11.6;
+  head.x += crouch * 3.1;
   head.y+=Math.min(1,p.tug||0)*3;
   if (rig.turn) {
     // At a head-on pivot, the shoulders sit above the lowered pelvis.
     // This preserves the depth of the chest as the projected spine foreshortens.
-    const front =
-      (1 - smooth(0, 0.67, Math.abs(directionAt(rig).x))) *
-      (1 - sleep) *
-      (1 - sit);
+    const front = pivot * (1 - sleep) * (1 - sit);
     hips.y += front * 6.6;
     shoulder.y -= front * 4.2;
   }
@@ -1184,9 +1317,9 @@ function bodyPoints(p, rig, time, sleep, stretch, sit) {
   return { hips, shoulder, head, lumbar, chest, curvature, extension };
 }
 
-function tailPoints(rig, hips, time, sleep, stretch, sit, shoot) {
+function tailPoints(rig, hips, time, sleep, stretch, sit, shoot, crouch) {
   let base = point(hips.x - 8.7, hips.y - 3.4);
-  const speed = rig.speed;
+  const speed = rig.tailSpeed;
   const swing = smooth(150, 308, speed);
   const tract =
     Math.sin(time * 0.91 - rig.tailFollow * 0.08) * (1 - swing) * 2.4;
@@ -1213,6 +1346,9 @@ function tailPoints(rig, hips, time, sleep, stretch, sit, shoot) {
     point(base.x - 52, base.y + 3 + follow * 0.5 + tract),
     lowered,
   );
+  const upright = smooth(12, 68, speed) * (1 - smooth(130, 232, speed)) * (1 - crouch);
+  c2 = mixPoint(c2, point(base.x - 39, base.y - 36 + follow * 0.48), upright);
+  tip = mixPoint(tip, point(base.x - 23 + tract, base.y - 43 + follow * 0.63), upright);
   const curled = Math.max(rig.tailCurl, sleep) * (1 - stretch);
   c1 = mixPoint(c1, point(-55.0, -3.1), curled);
   c2 = mixPoint(c2, point(-2.2, 12.7), curled);
@@ -1225,8 +1361,8 @@ function tailPoints(rig, hips, time, sleep, stretch, sit, shoot) {
   const sway = rig.restMotion * Math.sin(rig.elapsed * 2.15 + 0.6);
   c2.x += sway * 2.6;
   c2.y += sway * (1 - seated) * 1.4;
-  tip.x += sway * 4.4;
-  tip.y -= sway * (2.6 - seated * 0.95);
+  tip.x += sway * 4.4 + rig.lookAround * 4.5;
+  tip.y -= sway * (2.6 - seated * 0.95) + rig.lookAround * 5.1;
   c1 = mixPoint(c1, point(base.x - 26, base.y + 8.9), shoot);
   c2 = mixPoint(c2, point(base.x - 26 + follow * 0.56, base.y + 40.1), shoot);
   tip = mixPoint(tip, point(base.x - 8 + follow * 0.9, base.y + 37.6), shoot);
@@ -1237,7 +1373,7 @@ export function sampleCatPose(p, time = 0, options = {}) {
   const tracked = p.rig?.feet?.every((paw) => Number.isFinite(paw.wx));
   const rig = tracked ? p.rig : createRig(p);
   const sleep = options.sleep ?? rig.sleep;
-  const stretch = options.stretch ?? rig.stretch;
+  const stretch = Math.max(options.stretch ?? rig.stretch, rig.idleStretch);
   const sitBlend = tracked
     ? rig.sitBlend * (1 - sleep) * (1 - stretch)
     : (p.sit || 0) * (1 - sleep) * (1 - stretch);
@@ -1299,14 +1435,22 @@ export function sampleCatPose(p, time = 0, options = {}) {
     );
     return limbPose(paw, root, foot, limb, compact, orientationDepth, rig.mode);
   });
-  const tail = Object.fromEntries(
-    Object.entries(
-      tailPoints(rig, body.hips, time, sleep, stretch, sitBlend, hang),
-    ).map(([key, value]) => [key, project(value)]),
+  const tailShape = tailPoints(rig, body.hips, time, sleep, stretch, sitBlend, hang, clamp(p.crouch || 0, 0, 1));
+  const tailBase = project(tailShape.base);
+  const tailJoint = (value, lag) => point(
+    tailBase.x + (value.x - tailShape.base.x) * lerp(orientation.x, rig.tailYaw, lag) * facing,
+    value.y,
   );
+  const tail = {
+    base: tailBase,
+    c1: tailJoint(tailShape.c1, 0.25),
+    c2: tailJoint(tailShape.c2, 0.55),
+    tip: tailJoint(tailShape.tip, 0.76),
+  };
   const headAngle = lerp(
     rig.pitch * 0.53 - hang * 0.26 + stretch * 0.12 - rig.gaze * 0.23 +
-      rig.scratchLean * 0.11,
+      rig.scratchLean * 0.11 + rig.groomLean * 0.28 + rig.sniff * 0.13 + rig.headStride * 0.036
+      - rig.lookAround * 0.10 - rig.mouthOpen * 0.15,
     0.21,
     sleep,
   );
@@ -1321,9 +1465,12 @@ export function sampleCatPose(p, time = 0, options = {}) {
     tail,
     facing,
     turnProfile,
+    headProfile: turnProfile * (1 - 0.72 * rig.lookAround),
     headAngle,
-    rearEar: listen(0.55) - rig.gaze * 0.38,
-    frontEar: listen(1.37) + rig.gaze * 0.27,
+    rearEar: listen(0.55) - rig.gaze * 0.38 + rig.lookAround * 0.6,
+    frontEar: listen(1.37) + rig.gaze * 0.27 - rig.lookAround * 0.38,
+    mouthOpen: rig.mouthOpen,
+    stretch,
     sitBlend,
     hangBlend: hang,
   };

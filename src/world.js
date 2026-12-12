@@ -5,9 +5,13 @@ import { MaterialTextures } from "./textures.js";
 import { blendLocationPalettes, locationPalette } from "./scenery-palette.js?v=0.6.3";
 import {
   drawAqueduct, drawForestLayer, drawForestWatcher, drawLowFog, drawSceneText, drawSky,
-} from "./campaign-scenery.js?v=0.6.2";
+} from "./campaign-scenery.js?v=0.6.9";
 
 const FOREST_CLEARING = CHAPTERS[REGIONS.indexOf("forest")].x + 830;
+const CITY_TILE = 640;
+const CITY_TOP = 210;
+const CITY_HEIGHT = 960 - CITY_TOP;
+const CITY_CACHE_LIMIT = 28;
 function fillPath(c, fn) {
   c.beginPath();
   fn(c);
@@ -19,6 +23,9 @@ export class WorldRenderer {
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.environment = new EnvironmentRenderer();
     this.materials = new MaterialTextures();
+    this.cityTiles = new Map();
+    this.cityScroll = [];
+    this.cityWarmup = false;
     this.layers = [];
     for (let i = 0; i < 5; i++) {
       const rng = random(914 + i * 71),
@@ -237,10 +244,57 @@ export class WorldRenderer {
     c.restore();
   }
   cityLayer(c, v, i, p, detail = 1) {
+    const factor = this.layers[i].factor;
+    const left = v.camera.x * factor, right = left + v.w;
+    const first = Math.floor(left / CITY_TILE), last = Math.ceil(right / CITY_TILE) - 1;
+    const key = `${i}|${p.far}|${p.near}|${detail}|`;
+    for (let tile = first; tile <= last; tile++) {
+      const buffer = this.cityTile(i, p, detail, tile, key);
+      c.drawImage(buffer, 1, 0, CITY_TILE, CITY_HEIGHT,
+        tile * CITY_TILE, CITY_TOP, CITY_TILE, CITY_HEIGHT);
+    }
+
+    const prior = this.cityScroll[i];
+    this.cityScroll[i] = left;
+    if (this.cityWarmup || prior === undefined || Math.abs(left - prior) < 0.1
+      || typeof requestIdleCallback !== "function") return;
+    const forward = left > prior;
+    const tile = forward ? last + 1 : first - 1;
+    const distance = forward ? tile * CITY_TILE - right : left - first * CITY_TILE;
+    if (distance > 110 || this.cityTiles.has(key + tile)) return;
+    this.cityWarmup = true;
+    requestIdleCallback((deadline) => {
+      this.cityWarmup = false;
+      if (deadline.timeRemaining() > 5 && Math.abs(this.cityScroll[i] - left) < 110)
+        this.cityTile(i, p, detail, tile, key);
+    });
+  }
+
+  cityTile(i, p, detail, tile, key) {
+    const id = key + tile;
+    let buffer = this.cityTiles.get(id);
+    if (buffer) {
+      this.cityTiles.delete(id);
+    } else {
+      buffer = document.createElement("canvas");
+      buffer.width = CITY_TILE + 2;
+      buffer.height = CITY_HEIGHT;
+      const painting = buffer.getContext("2d");
+      const x = tile * CITY_TILE;
+      // Draw in world coordinates with one pixel of bleed across each seam.
+      painting.translate(1 - x, -CITY_TOP);
+      this.paintCity(painting, i, p, detail, x - 220, x + CITY_TILE + 220);
+      if (this.cityTiles.size >= CITY_CACHE_LIMIT)
+        this.cityTiles.delete(this.cityTiles.keys().next().value);
+    }
+    this.cityTiles.set(id, buffer);
+    return buffer;
+  }
+
+  paintCity(c, i, p, detail, left, right) {
     const layer = this.layers[i], base = 466 + i * 40;
     const wall = mixColor(p.far, p.near, (i + 1) / 6);
     const roof = mixColor(p.far, p.near, (i + 1.6) / 6);
-    const left = v.camera.x * layer.factor - 220, right = left + v.w + 440;
     for (const b of layer.items) {
       if (b.x + b.w < left || b.x > right) continue;
       const top = base - b.h * (0.5 + i * 0.1), ridge = top - 12 - b.roof * 27;

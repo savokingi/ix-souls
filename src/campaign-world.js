@@ -1,6 +1,6 @@
-import {WorldRenderer} from './world.js?v=0.6.3';
+import {WorldRenderer} from './world.js?v=0.6.9';
 import {random,mixColor,smooth} from './math.js';
-import {drawForestLayer, drawSky, forestClearing} from './campaign-scenery.js?v=0.6.2';
+import {drawForestLayer, drawSky, forestClearing} from './campaign-scenery.js?v=0.6.9';
 import {locationPalette} from './scenery-palette.js?v=0.6.3';
 import {drawAddedLocationLayer} from './campaign-additions-art.js';
 

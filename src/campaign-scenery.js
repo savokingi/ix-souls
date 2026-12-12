@@ -2,25 +2,46 @@ import { clamp, lerp, mixColor, random, smooth } from "./math.js";
 
 const rgb = (color) => `rgb(${color})`;
 const haze = (color, opacity) => `rgba(${color},${opacity})`;
+const softLayers = new Map();
+
+function softLayer(key, width, height, paint) {
+  let buffer = softLayers.get(key);
+  if (buffer) {
+    softLayers.delete(key);
+  } else {
+    buffer = document.createElement("canvas");
+    buffer.width = width;
+    buffer.height = height;
+    paint(buffer.getContext("2d"));
+    if (softLayers.size >= 18) softLayers.delete(softLayers.keys().next().value);
+  }
+  softLayers.set(key, buffer);
+  return buffer;
+}
 
 export function drawSky(c, view, p, region, stars, reduced) {
   const { w, h, camera, time } = view;
-  const sky = c.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, rgb(p.top));
-  sky.addColorStop(.58, rgb(p.mid));
-  sky.addColorStop(1, rgb(p.bottom));
-  c.fillStyle = sky;
-  c.fillRect(0, 0, w, h);
+  const key = `sky|${p.top}|${p.mid}|${p.bottom}|${p.air}|${region}|${w}|${h}`;
+  const backdrop = softLayer(key, 320, 192, (g) => {
+    g.scale(320 / w, 192 / h);
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, rgb(p.top));
+    sky.addColorStop(.58, rgb(p.mid));
+    sky.addColorStop(1, rgb(p.bottom));
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
 
-  const x = w * (region === "bridge" ? .33 : .56);
-  const y = h * (region === "forest" ? .21 : .41);
-  const radius = Math.max(w * .65, h * .65);
-  const light = c.createRadialGradient(x, y, 0, x, y, radius);
-  light.addColorStop(0, haze(p.air, .42));
-  light.addColorStop(.56, haze(p.air, .14));
-  light.addColorStop(1, haze(p.air, 0));
-  c.fillStyle = light;
-  c.fillRect(0, 0, w, h);
+    const x = w * (region === "bridge" ? .33 : .56);
+    const y = h * (region === "forest" ? .21 : .41);
+    const radius = Math.max(w * .65, h * .65);
+    const light = g.createRadialGradient(x, y, 0, x, y, radius);
+    light.addColorStop(0, haze(p.air, .42));
+    light.addColorStop(.56, haze(p.air, .14));
+    light.addColorStop(1, haze(p.air, 0));
+    g.fillStyle = light;
+    g.fillRect(0, 0, w, h);
+  });
+  c.drawImage(backdrop, 0, 0, w, h);
 
   if (["city", "home", "observatory", "station"].includes(region)) {
     for (const star of stars) {
@@ -90,16 +111,16 @@ export function drawLowFog(c, view, p, depth, reduced) {
   const x = w * (.38 + depth * .13) + drift;
   const y = h * (.56 + depth * .062) - camera.y * .12;
   const radius = Math.max(300, w * .75);
-  c.save();
-  c.translate(x, y);
-  c.scale(1, .3);
-  const fog = c.createRadialGradient(0, 0, 16, 0, 0, radius);
-  fog.addColorStop(0, haze(p.air, depth === 0 ? .28 : .13));
-  fog.addColorStop(.53, haze(p.air, .075));
-  fog.addColorStop(1, haze(p.air, 0));
-  c.fillStyle = fog;
-  c.fillRect(-radius, -radius, radius * 2, radius * 2);
-  c.restore();
+  const key = `fog|${p.air}|${depth}|${radius}`;
+  const fogLayer = softLayer(key, 192, 192, (g) => {
+    const fog = g.createRadialGradient(96, 96, 16 * 96 / radius, 96, 96, 96);
+    fog.addColorStop(0, haze(p.air, depth === 0 ? .28 : .13));
+    fog.addColorStop(.53, haze(p.air, .075));
+    fog.addColorStop(1, haze(p.air, 0));
+    g.fillStyle = fog;
+    g.fillRect(0, 0, 192, 192);
+  });
+  c.drawImage(fogLayer, x - radius, y - radius * .3, radius * 2, radius * .6);
 }
 
 export function drawAqueduct(c, view, p, far, seed) {
@@ -233,6 +254,11 @@ export function drawForestLayer(c, view, p, layer, depth, seed, playerX, reduced
     c.closePath();
     c.fill();
   }
+  const layerTrunks = near ? null : new Path2D();
+  const layerBranches = near ? null : new Path2D();
+  c.fillStyle = ink;
+  c.strokeStyle = ink;
+  c.lineWidth = .65 + depth * .24;
   for (const tr of layer.items) {
     if (tr.x < scroll - 180 || tr.x > scroll + w + 180) continue;
     const r = random(tr.seed);
@@ -241,32 +267,36 @@ export function drawForestLayer(c, view, p, layer, depth, seed, playerX, reduced
     const width = tr.w * (near ? 1.65 : .68 + r() * .75);
     const top = base - tr.h - 180;
     const lean = tr.tilt * (near ? 1450 : 930);
-    c.globalAlpha = near ? lerp(.24, .97, smooth(56, 187, Math.abs(x - scroll - playerX))) : 1;
-    c.fillStyle = ink;
-    c.beginPath();
-    c.moveTo(x - width * .88, base);
-    c.bezierCurveTo(x - width * .5, base - 170, x - width * .6 + lean, top + 305, x - width * .29 + lean, top);
-    c.lineTo(x + width * .23 + lean, top);
-    c.bezierCurveTo(x + width * .43 + lean, top + 310, x + width * .34, base - 160, x + width * .93, base);
-    c.closePath();
-    c.fill();
-    c.strokeStyle = ink;
+    if (near) c.globalAlpha = lerp(.24, .97, smooth(56, 187, Math.abs(x - scroll - playerX)));
+    const trunk = layerTrunks ?? new Path2D();
+    const branches = layerBranches ?? new Path2D();
+    trunk.moveTo(x - width * .88, base);
+    trunk.bezierCurveTo(x - width * .5, base - 170, x - width * .6 + lean, top + 305, x - width * .29 + lean, top);
+    trunk.lineTo(x + width * .23 + lean, top);
+    trunk.bezierCurveTo(x + width * .43 + lean, top + 310, x + width * .34, base - 160, x + width * .93, base);
+    trunk.closePath();
     for (let j = 0; j < (depth < 2 || near ? 3 : 5); j++) {
       const y = 10 + r() * 500 - camera.y * layer.factor;
       const side = r() > .5 ? 1 : -1;
       const length = (19 + r() * (depth < 2 ? 75 : 126)) * side;
       const sway = reduced ? 0 : Math.sin(time * .9 + j + tr.seed) * (depth * .55 + .5);
       const origin = x + lean * .35;
-      c.lineWidth = .65 + depth * .24;
-      c.beginPath();
-      c.moveTo(origin, y);
-      c.quadraticCurveTo(origin + length * .56, y + 13, origin + length, y - 16 + sway);
+      branches.moveTo(origin, y);
+      branches.quadraticCurveTo(origin + length * .56, y + 13, origin + length, y - 16 + sway);
       if (depth > 1 && j % 2 === 0) {
-        c.moveTo(origin + length * .62, y + 3);
-        c.quadraticCurveTo(origin + length * .68, y - 7, origin + length * .77, y - 23 + sway * .8);
+        branches.moveTo(origin + length * .62, y + 3);
+        branches.quadraticCurveTo(origin + length * .68, y - 7, origin + length * .77, y - 23 + sway * .8);
       }
-      c.stroke();
     }
+    if (near) {
+      c.fill(trunk);
+      c.stroke(branches);
+    }
+  }
+  if (!near) {
+    c.globalAlpha = 1;
+    c.fill(layerTrunks);
+    c.stroke(layerBranches);
   }
   c.restore();
 }

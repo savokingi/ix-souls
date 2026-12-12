@@ -50,6 +50,29 @@ test("short bursts use little stamina and sustained effort builds through brief 
   assert.ok(staminaAtFive - cat.stamina > 2 * burstCost);
 });
 
+test("holding a direction on touch builds a sprint and a new press starts at a walk", () => {
+  const cat = createPlayer(500, floor.y);
+  const held = { right: true, autoRun: true };
+  step(cat, held, 0.4);
+  assert.ok(cat.vx > 145 && cat.vx < WALK_SPEED);
+  assert.equal(cat.stamina, 1);
+  let speed = cat.vx;
+  for (let frame = 0; frame < 110; frame++) {
+    step(cat, held);
+    assert.ok(cat.vx >= speed, "the gait change does not interrupt acceleration");
+    speed = cat.vx;
+  }
+  assert.ok(cat.vx > 310);
+  assert.ok(cat.stamina < 1);
+  step(cat, {}, 0.3);
+  step(cat, held, 0.35);
+  assert.ok(cat.vx < WALK_SPEED);
+  step(cat, { ...held, slow: true }, 1.4);
+  assert.ok(cat.vx <= 101);
+  step(cat, held, 0.35);
+  assert.ok(cat.vx < WALK_SPEED);
+});
+
 test("sprinting drains reserves, slows progressively and needs recovery before resuming", () => {
   const cat = createPlayer(500, floor.y);
   let exhausted = false;

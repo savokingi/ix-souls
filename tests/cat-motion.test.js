@@ -7,10 +7,12 @@ const dt = 1 / 120;
 const floor = { id: 1, x: 0, w: 6000, y: 120, type: "roof" };
 const switches = new Set();
 
-function gaitTrace(speed) {
+function gaitTrace(speed, crouch = 0) {
   const cat = createPlayer(500, floor.y);
   cat.vx = speed;
+  cat.crouch = crouch;
   const contacts = [];
+  let stanceFrames = 0;
   let suspended = 0;
   let minSpine = 0;
   let maxSpine = 0;
@@ -22,6 +24,7 @@ function gaitTrace(speed) {
     const pose = sampleCatPose(cat, frame * dt);
     if (frame < 220) continue;
     supportChecks += verifySupports(cat, pose, before);
+    stanceFrames += rig.feet.filter((paw) => paw.stance).length;
     if (rig.feet.every((paw) => !paw.stance)) suspended++;
     minSpine = Math.min(minSpine, pose.spine.extension);
     maxSpine = Math.max(maxSpine, pose.spine.extension);
@@ -41,6 +44,7 @@ function gaitTrace(speed) {
     contacts,
     suspended,
     supportChecks,
+    duty: stanceFrames / ((600 - 220) * 4),
     minSpine,
     maxSpine,
     gait: cat.rig.gait,
@@ -111,6 +115,23 @@ test("trot alternates diagonal pairs and gallop uses unequal beats with suspensi
   assert.ok(Math.max(...beats) > Math.min(...beats) * 2);
 });
 
+test("walking cadence changes with speed and crouching keeps a longer, more even support pattern", () => {
+  const relaxed = gaitTrace(100);
+  const brisk = gaitTrace(180);
+  const creeping = gaitTrace(100, 1);
+  const sameSidePhase = ({ contacts }) => {
+    const fractions = contacts.slice(0, -4).flatMap(({ frame, indices }, i) => {
+      if (indices[0] !== 0 && indices[0] !== 2) return [];
+      return [(contacts[i + 1].frame - frame) / (contacts[i + 4].frame - frame)];
+    });
+    return fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length;
+  };
+  assert.ok(sameSidePhase(brisk) < sameSidePhase(relaxed));
+  assert.ok(sameSidePhase(relaxed) < sameSidePhase(creeping) - 0.015);
+  assert.ok(Math.abs(sameSidePhase(creeping) - 0.25) < 0.025);
+  assert.ok(brisk.duty < relaxed.duty && relaxed.duty < creeping.duty);
+});
+
 test("lift-off and set-down are slow in world coordinates with low toe clearance", () => {
   const cat = createPlayer(500, floor.y);
   cat.vx = 100;
@@ -135,6 +156,8 @@ test("lift-off and set-down are slow in world coordinates with low toe clearance
   assert.ok(lengths[0] < peak * 0.08 && lengths.at(-1) < peak * 0.08);
   const clearance = floor.y - 1 - Math.min(...path.map((sample) => sample.y));
   assert.ok(clearance > 3 && clearance < 7);
+  const apex = path.findIndex((sample) => sample.y <= floor.y - 1 - clearance + 1e-8);
+  assert.ok(apex / (path.length - 1) < 0.48);
 });
 
 test("a sprint reversal passes through a frontal pose while planted paws keep their world contacts", () => {
@@ -169,6 +192,41 @@ test("a sprint reversal passes through a frontal pose while planted paws keep th
   for (let frame = 0; frame < 130; frame++) advance(cat, {});
   assert.equal(cat.rig.gait, "idle");
   assert.ok(cat.rig.feet.every((paw) => paw.stance));
+});
+
+test("a brief direction correction unwinds the pivot without flipping the cat", () => {
+  const cat = createPlayer(2400, floor.y);
+  for (let frame = 0; frame < 130; frame++) advance(cat, { right: true });
+
+  let startedTurning = false;
+  for (let frame = 0; frame < 18; frame++) {
+    const { pose, rig } = advance(cat, { left: true });
+    startedTurning ||= Boolean(rig.turn);
+    assert.equal(pose.facing, 1);
+  }
+  assert.ok(startedTurning);
+  for (let frame = 0; frame < 90; frame++) {
+    const { pose } = advance(cat, { right: true });
+    assert.equal(pose.facing, 1);
+  }
+  assert.equal(cat.rig.turn, null);
+});
+
+test("the spine extends with the paws during the first gallop after acceleration", () => {
+  const cat = createPlayer(500, floor.y);
+  const extended = [];
+  const gathered = [];
+  for (let frame = 0; frame < 325; frame++) {
+    const { pose, rig } = advance(cat, { right: true, run: frame > 170 });
+    if (frame < 235 || rig.gait !== "gallop") continue;
+    const [farHind, farFore, nearHind, nearFore] = pose.feet;
+    const span = (farFore.foot.x + nearFore.foot.x - farHind.foot.x - nearHind.foot.x) / 2;
+    if (span > 72) extended.push(pose.spine.extension);
+    if (span < 32) gathered.push(pose.spine.extension);
+  }
+  const mean = values => values.reduce((total, value) => total + value, 0) / values.length;
+  assert.ok(extended.length > 10 && gathered.length > 10);
+  assert.ok(mean(extended) > mean(gathered) + 0.9);
 });
 
 test("the frontal pivot retains chest depth and avoids a collapsed torso axis", () => {

@@ -1,5 +1,5 @@
 // Reference art direction: one luminous white silhouette, with no internal markings.
-import { lerp } from "./math.js";
+import { clamp, lerp } from "./math.js";
 
 const point = (x, y) => ({ x, y });
 const mixPoint = (a, b, t) => point(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
@@ -20,22 +20,22 @@ export function drawTorso(
   // An authored outer contour, deformed by the skeleton. The haunch, rib cage
   // and tucked abdomen have different volumes; this is not a thick spine tube.
   const side = [
-    at(hips, -14, 7),
-    at(hips, -16, -5),
+    at(hips, -13, 6),
+    at(hips, -15, -4),
     at(hips, -10, -14),
-    at(hips, 2, -13),
-    at(lumbar, 2, -8 + sleep * 2),
-    at(chest, -1, -6),
-    at(shoulder, 0, -9),
-    at(shoulder, 8, -12),
-    at(shoulder, 10, -3),
-    at(shoulder, 7, 8),
-    at(chest, 6, 22 - sleep * 5),
-    at(lumbar, 3, 18 - sleep * 6),
-    at(hips, 8, 15 - sleep * 4),
-    at(hips, 2, 18 - sleep * 6),
-    at(hips, -14, 17 - sleep * 5),
-    at(hips, -14, 7),
+    at(hips, 1, -13),
+    at(lumbar, 1, -11 + sleep * 2),
+    at(chest, -1, -8),
+    at(shoulder, 1, -11),
+    at(shoulder, 9, -12),
+    at(shoulder, 11, -3),
+    at(shoulder, 8, 9),
+    at(chest, 7, 20 - sleep * 3),
+    at(lumbar, 3, 10 - sleep * 3),
+    at(hips, 7, 8 - sleep),
+    at(hips, 0, 17 - sleep * 4),
+    at(hips, -12, 16 - sleep * 3),
+    at(hips, -13, 6),
   ];
   const seated = [
     at(hips, -16, 5),
@@ -122,20 +122,20 @@ export function drawNeck(c, { shoulder, head, sleep = 0, hang = 0 }) {
   const dx = head.x - shoulder.x;
   const dy = head.y - shoulder.y;
   const length = Math.hypot(dx, dy);
-  const width = lerp(7.5, 6, sleep);
+  const width = lerp(8, 6, sleep);
   const path = new Path2D();
   path.moveTo(-6, -width);
   path.bezierCurveTo(
     -1.6,
     -width - 1,
-    length * 0.46,
-    -width + 1,
+    length * 0.44,
+    -width + 2.8,
     length - 2,
     -6,
   );
-  path.bezierCurveTo(length + 3, -5, length + 4, 3, length - 1, 6);
-  path.bezierCurveTo(length * 0.62, 8, length * 0.38, 10 + hang * 1.6, -2, 8);
-  path.bezierCurveTo(-7, 6, -9, -3, -6, -width);
+  path.bezierCurveTo(length + 2.5, -4, length + 3, 3, length - 1, 5.2);
+  path.bezierCurveTo(length * 0.65, 6.7, length * 0.39, 12 + hang * 1.6, -2, 9);
+  path.bezierCurveTo(-8, 6.8, -10, -3, -6, -width);
   path.closePath();
 
   c.save();
@@ -163,94 +163,51 @@ function roundedChain(path, points) {
   path.lineTo(last.x, last.y);
 }
 
-function drawHindLeg(c, { root, knee, hock, foot, sleep = 0, far = false, turnProfile=1 }) {
-  const u0 = unit(root, knee),
-    u1 = unit(knee, hock),
-    u2 = unit(hock, foot);
-  const n0 = point(-u0.y, u0.x),
-    n1 = unit(root, hock),
-    n2 = unit(knee, foot);
-  const nk = point(-n1.y, n1.x),
-    nh = point(-n2.y, n2.x);
-  const ankle = point(foot.x - turnProfile, foot.y - 2.8),
-    na = point(-u2.y, u2.x);
-  const at = (p, u, along, n, across) =>
-    point(p.x + u.x * along + n.x * across, p.y + u.y * along + n.y * across);
-  const volume = lerp(1, 0.72, sleep),
-    outline = new Path2D();
-  const start = at(root, u0, 0, n0, 10.5 * volume);
-  outline.moveTo(start.x, start.y);
-  const curve = (a, b, d) =>
-    outline.bezierCurveTo(a.x, a.y, b.x, b.y, d.x, d.y);
-  // Broad proximal haunch, a curved calf and a small heel are authored as one
-  // contour. The upper leg keeps its mass while the lower joints articulate.
-  curve(
-    at(root, u0, 8, n0, 13 * volume),
-    at(knee, u0, -5, nk, 8.5 * volume),
-    at(knee, u0, 0, nk, 7 * volume),
+function drawPad(c, foot, lower, far, stance, profile, toeCurl) {
+  const width = lerp(0.76, 0.89, profile) * (far ? 0.9 : 1);
+  const tilt = stance ? 0 : clamp((lower.x - foot.x) * -0.035 + toeCurl, -0.36, 0.64);
+  c.save();
+  c.translate(foot.x, foot.y);
+  c.rotate(tilt * profile);
+  c.scale(width, 1);
+  c.beginPath();
+  c.moveTo(-3.7, -3.2);
+  c.quadraticCurveTo(-0.9, -4.7, 2.3, -3.4);
+  c.bezierCurveTo(5.1, -2.9, 5.5, -0.8, 3.8, 0);
+  c.quadraticCurveTo(1.7, 1, -2.7, 0.3);
+  c.quadraticCurveTo(-4.1, -0.3, -3.7, -3.2);
+  c.closePath();
+  c.fill();
+  c.restore();
+}
+
+function taperedLeg(c, nodes, widths, backWidths = widths) {
+  const side = (radii, sign) => nodes.map((joint, i) => offsetAlong(
+    joint,
+    nodes[Math.max(0, i - 1)],
+    nodes[Math.min(nodes.length - 1, i + 1)],
+    radii[i],
+    sign,
+  ));
+  const a = side(widths, 1);
+  const b = side(backWidths, -1);
+  const root = nodes[0], toe = nodes.at(-1);
+  const rootAxis = unit(root, nodes[1]), toeAxis = unit(nodes.at(-2), toe);
+  const pad = 2.8;
+  const path = new Path2D();
+  path.moveTo(a[0].x, a[0].y);
+  roundedChain(path, a);
+  path.quadraticCurveTo(toe.x + toeAxis.x * pad, toe.y + toeAxis.y * pad, b.at(-1).x, b.at(-1).y);
+  roundedChain(path, b.reverse());
+  path.quadraticCurveTo(
+    root.x - rootAxis.x * widths[0],
+    root.y - rootAxis.y * widths[0],
+    a[0].x,
+    a[0].y,
   );
-  curve(
-    at(knee, u1, 6, nk, 6.5 * volume),
-    at(hock, u1, -4, nh, 4.3),
-    at(hock, u1, 0, nh, 3.8),
-  );
-  curve(
-    at(hock, u2, 4, nh, 3.8),
-    at(ankle, u2, -2, na, 3.3),
-    at(ankle, u2, 0, na, 3),
-  );
-  curve(
-    at(ankle, u2, 2.6, na, 3),
-    at(ankle, u2, 2.6, na, -3),
-    at(ankle, u2, 0, na, -3),
-  );
-  curve(
-    at(ankle, u2, -2, na, -3.2),
-    at(hock, u2, 3, nh, -3.6),
-    at(hock, u1, 0, nh, -3.7),
-  );
-  curve(
-    at(hock, u1, -5, nh, -4),
-    at(knee, u1, 5, nk, -5.7 * volume),
-    at(knee, u0, 0, nk, -6.3 * volume),
-  );
-  curve(
-    at(knee, u0, -7, nk, -6.8 * volume),
-    at(root, u0, 6, n0, -11 * volume),
-    at(root, u0, 0, n0, -10 * volume),
-  );
-  curve(
-    at(root, u0, -5, n0, -8 * volume),
-    at(root, u0, -5, n0, 8 * volume),
-    start,
-  );
-  outline.closePath();
+  path.closePath();
   c.fillStyle = "#fff";
-  c.fill(outline);
-  // The calf remains continuous even at the fully folded airborne pose.
-  c.strokeStyle = "#fff";
-  c.lineWidth = 6.6;
-  c.lineCap = "round";
-  c.lineJoin = "round";
-  c.beginPath();
-  c.moveTo(knee.x, knee.y);
-  c.quadraticCurveTo(hock.x, hock.y, ankle.x, ankle.y);
-  c.lineTo(foot.x + 0.5, foot.y - 1.8);
-  c.stroke();
-  c.beginPath();
-  c.arc(hock.x, hock.y, 3.7, 0, Math.PI * 2);
-  c.fill();
-  c.beginPath();
-  c.ellipse(
-    foot.x + 0.5,
-    foot.y - 1.8,
-    far ? 4.3 : 4.7,
-    2.6,
-    0,
-    0,
-    Math.PI * 2,
-  );
-  c.fill();
+  c.fill(path);
 }
 
 export function drawLimb(
@@ -259,90 +216,38 @@ export function drawLimb(
     root,
     knee,
     foot,
-    hock,
+    hock = mixPoint(knee, foot, 0.72),
     front = true,
     far = false,
+    stance = true,
     sleep = 0,
-    sit = 0,
-    hang = 0,
     turnProfile = 1,
+    toeCurl = 0,
   },
 ) {
-  if (!front) {
-    drawHindLeg(c, {
-      root,
-      knee,
-      hock: hock || mixPoint(knee, foot, 0.65),
-      foot,
-      sleep,
-      far,
-      turnProfile,
-    });
-    return;
+  const ankle = point(foot.x - 1.1 * turnProfile, foot.y - 2.4);
+  const bulk = lerp(1, 0.8, sleep) * (far ? 0.88 : 1);
+  if (front) {
+    // The upper arm disappears into the shoulder. A loaded foreleg reads as
+    // one line to the pad, with a gentler bend when the wrist lifts.
+    const line = mixPoint(root, hock, 0.42);
+    const elbow = mixPoint(line, knee, stance ? 0.1 : 0.32);
+    const wrist = mixPoint(hock, mixPoint(root, ankle, 0.78), stance ? 0.43 : 0.13);
+    taperedLeg(c, [root, elbow, wrist, ankle], [7.6 * bulk, 4.5 * bulk, 2.9 * bulk, 2.4]);
+    drawPad(c, foot, wrist, far, stance, turnProfile, toeCurl);
+  } else {
+    // The visible rear bend sits at the hock. The thigh covers its knee
+    // and tapers into the heel under the belly.
+    const tucked = mixPoint(knee, root, 0.32);
+    const heel = stance
+      ? mixPoint(hock, point(foot.x - 7.4 * turnProfile, foot.y - 11.6), 0.56)
+      : hock;
+    const calf = mixPoint(tucked, heel, 0.55);
+    taperedLeg(c, [root, tucked, calf, heel, ankle],
+      [10.7 * bulk, 9.5 * bulk, 4.4 * bulk, 2.9 * bulk, 2.35],
+      [10.4 * bulk, 9 * bulk, 4.1 * bulk, 2.75 * bulk, 2.3]);
+    drawPad(c, foot, heel, far, stance, turnProfile, toeCurl);
   }
-  const rootWidth = lerp(7.8, 5.0, sleep);
-  const muscle = mixPoint(root, knee, 0.42);
-  const ankle = point(foot.x - 1.8*turnProfile, foot.y - 3.25);
-  const lower = hock || mixPoint(knee, ankle, 0.56);
-  const nodes = [root, muscle, knee, lower, ankle];
-  const bulk = lerp(1, 0.78, sleep);
-  const left = [rootWidth, 6.2 * bulk, 5.1 * bulk, 3.6 * bulk, 3.1 * bulk];
-  const right = [
-    rootWidth * 0.9,
-    5.8 * bulk,
-    4.7 * bulk,
-    3.5 * bulk,
-    3.0 * bulk,
-  ];
-  const side = (widths, sign) =>
-    nodes.map((joint, i) =>
-      offsetAlong(
-        joint,
-        nodes[Math.max(0, i - 1)],
-        nodes[Math.min(nodes.length - 1, i + 1)],
-        widths[i],
-        sign,
-      ),
-    );
-  const a = side(left, 1);
-  const b = side(right, -1);
-
-  const paw = new Path2D();
-  paw.moveTo(a[0].x, a[0].y);
-  roundedChain(paw, a);
-  const toeDirection = unit(lower, ankle),
-    bEnd = b.at(-1);
-  paw.quadraticCurveTo(
-    ankle.x + toeDirection.x * 2.7,
-    ankle.y + toeDirection.y * 2.7,
-    bEnd.x,
-    bEnd.y,
-  );
-  roundedChain(paw, b.toReversed());
-  const top = unit(root, muscle);
-  paw.quadraticCurveTo(
-    root.x - top.x * rootWidth * 1.27,
-    root.y - top.y * rootWidth * 1.27,
-    a[0].x,
-    a[0].y,
-  );
-  paw.closePath();
-
-  c.fillStyle = "#fff";
-  c.fill(paw);
-  // The rounded pad overlaps the metacarpus. A separately folded sole polygon
-  // can cross itself when a paw points backwards or curls over a ledge.
-  c.beginPath();
-  c.ellipse(
-    foot.x + 0.4,
-    foot.y - 1.8,
-    far ? 4.2 : 4.6,
-    2.6,
-    0,
-    0,
-    Math.PI * 2,
-  );
-  c.fill();
 }
 
 function tailPoint(base, c1, c2, tip, t) {
@@ -360,7 +265,7 @@ function tailPoint(base, c1, c2, tip, t) {
       a2 * (c1.y - base.y) + 2 * a * t * (c2.y - c1.y) + t2 * (tip.y - c2.y),
     ),
   );
-  const radius = 2.9 - t * 1.1;
+  const radius = 1.65 + 2.15 * (1 - t) ** 1.28;
   return { x, y, tangent, radius };
 }
 
@@ -400,8 +305,10 @@ export function drawHead(c, {
   turnProfile = 1,
   rearEar = 0,
   frontEar = 0,
+  mouthOpen = 0,
 }) {
   const t = turnProfile,
+    gape = mouthOpen * t,
     p = (sx, sy, fx, fy) => point(lerp(fx, sx, t), lerp(fy, sy, t));
   const path = new Path2D();
   const move = (...v) => {
@@ -423,30 +330,33 @@ export function drawHead(c, {
       w = p(...d);
     path.bezierCurveTo(u.x, u.y, v.x, v.y, w.x, w.y);
   };
-  move(-8, 5, -10, 4);
-  bez([-12, 1, -13, 0], [-11, -5, -11, -6], [-7, -8, -8, -8]);
+  move(-7.4, 4.8, -10, 4.2);
+  bez([-11, 2, -13, 1], [-11.4, -4.4, -11.9, -5.8], [-7.3, -8, -8.3, -8.2]);
   line(
-    -8 - rearEar * 2.4, -16 + rearEar * 1.6,
-    -10 - rearEar * 2, -16 + rearEar * 1.8,
+    -8.6 - rearEar * 2.3, -14.9 + rearEar * 1.8,
+    -10.7 - rearEar * 2.1, -15.1 + rearEar * 1.8,
   );
   q(
-    [-4 - rearEar, -15 + rearEar, -6 - rearEar, -15 + rearEar],
-    [-1, -10, -3, -10],
+    [-8.9 - rearEar * 2.5, -16.9 + rearEar * 1.8, -11.2 - rearEar * 2.2, -17.1 + rearEar * 1.8],
+    [-7.4 - rearEar * 2.1, -16.4 + rearEar * 1.8, -9.9 - rearEar * 2, -16.5 + rearEar * 1.8],
   );
-  q([2, -11, 0, -12], [5, -9, 4, -10]);
+  q([-3.4 - rearEar, -14.4 + rearEar, -5.6 - rearEar, -14.3 + rearEar], [-1.5, -10.5, -3.4, -10]);
+  q([1.5, -11.3, 0, -12.1], [4.1, -9.2, 4, -10.1]);
   line(
-    9 + frontEar * 2.8, -15 + frontEar * 1.8,
-    10 + frontEar * 2.3, -16 + frontEar * 2.1,
+    8.6 + frontEar * 2.6, -14.7 + frontEar * 1.8,
+    9.9 + frontEar * 2.1, -14.9 + frontEar * 2,
   );
   q(
-    [10 + frontEar, -10 + frontEar, 11 + frontEar, -10 + frontEar],
-    [8.5, -6, 9, -6],
+    [9.5 + frontEar * 2.8, -16 + frontEar * 1.8, 11.1 + frontEar * 2.3, -16.5 + frontEar * 2.1],
+    [9.9 + frontEar * 2.6, -14.8 + frontEar * 1.8, 11.1 + frontEar * 2, -15.3 + frontEar * 2],
   );
-  q([10, -3, 13, 0], [11, -1, 11, 3]);
-  line(14, 1, 10, 4);
-  q([14, 3, 8, 8], [11, 3.8, 4, 8]);
-  q([10, 6, 0, 10], [6, 7, -4, 8]);
-  q([0, 10, -9, 8], [-8, 5, -10, 4]);
+  q([10.1 + frontEar, -10 + frontEar, 11.1 + frontEar, -10.1 + frontEar], [8.5, -6, 8.8, -6.2]);
+  q([9, -3.7, 12.1, -1.6], [10.4, -1.8, 11.2, 2.6]);
+  q([11.2, -1.05, 11.3, 3.6], [12.4, -0.6, 9.7, 4.1]);
+  q([13.15, 0.6, 8.4, 6.8], [11.5, 2.85, 4.5, 7.5]);
+  q([10 - gape * 6.6, 4.2 - gape * 2.2, 2.5, 8.35], [10.2 - gape, 4.65 + gape * 7.75, 0.4, 8.2]);
+  q([9.7 - gape * 0.7, 6.75 + gape * 8.4, -1.8, 8.5], [5.1, 6.9 + gape * 7.4, -4.3, 8]);
+  q([-0.5, 8.4 + gape * 3.5, -9.2, 7.4], [-7.4, 4.8, -10, 4.2]);
   path.closePath();
   c.save();
   c.translate(x, y);

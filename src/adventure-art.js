@@ -1,5 +1,5 @@
 import { clamp, lerp, random, smooth } from "./math.js";
-import { drawCatContour, updateCatRig } from "./cat.js?v=0.6.4";
+import { drawCatContour, updateCatRig } from "./cat.js?v=0.6.8";
 
 const defaultPalette = {
   near: [13, 23, 38], far: [43, 61, 77], air: [94, 129, 152], light: [193, 214, 231],

@@ -9,9 +9,9 @@ const platforms = [floor];
 const switches = new Set();
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-function advance(cat, input) {
+function advance(cat, input, context = {}) {
   const events = stepPlayer(cat, input, dt, platforms, switches);
-  const rig = updateCatMotion(cat, dt, { input, events, platforms, switches });
+  const rig = updateCatMotion(cat, dt, { input, events, platforms, switches, ...context });
   return { events, pose: sampleCatPose(cat, rig.elapsed), x: cat.x, y: cat.y };
 }
 
@@ -178,5 +178,48 @@ test("a resting rider sits while its paw contacts follow the moving deck", () =>
     }
     assert.equal(rig.gait, "walk");
     assert.ok(rig.sitBlend < 0.1);
+  }
+});
+
+test("the walk rolls through the shoulders and hips while the cat keeps its gaze steady", () => {
+  const cat = createPlayer(500, floor.y);
+  const poses = [];
+  for (let frame = 0; frame < 360; frame++) {
+    const { pose } = advance(cat, { right: true });
+    if (frame >= 120) poses.push(pose);
+  }
+  const range = (joint) => {
+    const heights = poses.map((pose) => pose[joint].y);
+    return Math.max(...heights) - Math.min(...heights);
+  };
+  assert.ok(range("shoulder") > 3);
+  assert.ok(range("hips") > 2);
+  assert.ok(range("head") < range("shoulder") / 2);
+});
+
+test("idle gestures keep their support and can be interrupted, with reduced-motion alternatives", () => {
+  for (const reducedMotion of [false, true]) {
+    const cat = createPlayer(500, floor.y);
+    const context = { attention: 0, reducedMotion };
+    const gestures = new Set();
+    let grooming;
+    for (let frame = 0; frame < 14 * 120; frame++) {
+      const { pose } = advance(cat, {}, context);
+      if (pose.headProfile < 0.6) gestures.add("look");
+      if (pose.mouthOpen > 0.8) gestures.add("yawn");
+      if (pose.stretch > 0.8 && pose.hips.y < pose.shoulder.y - 10) gestures.add("stretch");
+      if (pose.feet.some((paw) => paw.front && !paw.stance && paw.foot.y < -34)) {
+        gestures.add("groom");
+        assert.equal(pose.feet.filter((paw) => paw.stance).length, 3);
+        grooming ??= structuredClone(cat);
+      }
+    }
+    assert.deepEqual([...gestures].sort(), reducedMotion ? [] : ["groom", "look", "stretch", "yawn"]);
+    if (grooming) {
+      for (let frame = 0; frame < 52; frame++) advance(grooming, { right: true }, context);
+      assert.equal(grooming.rig.grooming, null);
+      assert.equal(grooming.rig.gait, "walk");
+      assert.ok(grooming.x > cat.x + 25);
+    }
   }
 });

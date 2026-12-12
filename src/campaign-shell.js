@@ -37,7 +37,7 @@ route.setAttribute('aria-valuenow','0');
 pauseContent.querySelector('.pause-stage').prepend(journey);
 pauseContent.querySelector('.pause-stage').append(route);
 pauseContent.append(pauseContent.querySelector('.pause-help'));
-document.querySelector('[data-control="run"]').insertAdjacentHTML('beforebegin',`<button data-control="slow" class="small-touch sneak-touch" aria-label="Красться и прятаться" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 16c3-2 4-5 7-5s5 5 9 5M7 7h.01M12 5h.01M17 7h.01M6 20h12" /></svg></button>`);
+document.querySelector('.touch-actions').insertAdjacentHTML('afterbegin',`<button data-control="slow" class="small-touch sneak-touch" aria-label="Красться и прятаться" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 16c3-2 4-5 7-5s5 5 9 5M7 7h.01M12 5h.01M17 7h.01M6 20h12" /></svg></button>`);
 document.querySelector('.pause-help').innerHTML='A / D или ← / → — идти · Shift — бежать<br>C / Ctrl — красться · Пробел — прыгнуть / подтянуться<br>S / ↓ — отпустить край · E — действие<br>Удерживай E и направление, чтобы тянуть<br>Tab — карта · M — звук · F — полный экран';
 document.getElementById('rotate').insertAdjacentHTML('beforebegin',`
 <section id="level-complete" class="modal" role="dialog" aria-modal="true" aria-labelledby="completed-name" hidden>

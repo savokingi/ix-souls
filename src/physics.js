@@ -8,6 +8,8 @@ export const RUN_SPEED = 318;
 const SPRINT_BUILDUP = 5;
 const SPRINT_DRAIN_START = 0.036;
 const SPRINT_DRAIN_SUSTAINED = 0.115;
+const TOUCH_RUN_START = 0.46;
+const TOUCH_RUN_FULL = 1.14;
 const RECOVERY_DELAY = 0.85;
 const BODY_HALF_WIDTH = 16;
 const FOOT_REACH = 17;
@@ -29,6 +31,7 @@ export function createPlayer(x = 180, y = 552) {
     drive: 0,
     driveDir: 0,
     driveRun: false,
+    touchRunTime: 0,
     stamina: 1,
     sprintTime: 0,
     fatigue: 0,
@@ -75,17 +78,17 @@ function hasClosedCrossing(from, to, platforms, switches) {
   );
 }
 
-function accelerate(p, move, run, dt, slow = false) {
+function accelerate(p, move, input, dt, sprint) {
+  const { run, slow } = input;
   const reversing = move * p.vx < 0;
   const wantsRun = Boolean(run && !slow && !p.exhausted);
   if (!move || move !== p.driveDir || wantsRun && !p.driveRun) p.drive = 0;
   p.driveDir = move;
   p.driveRun = wantsRun;
   if (move && p.grounded && !reversing)
-    p.drive = Math.min(1, p.drive + dt / (run && !slow ? 0.52 : 0.32));
-  const sprint = run && !slow && !p.exhausted;
+    p.drive = Math.min(1, p.drive + dt / lerp(0.32, 0.52, run && !slow ? 1 : sprint));
   const reserve = smooth(0, 0.3, p.stamina);
-  const speed = slow ? 100 : sprint ? lerp(238, RUN_SPEED, reserve) : WALK_SPEED;
+  const speed = slow ? 100 : lerp(WALK_SPEED, lerp(238, RUN_SPEED, reserve), sprint);
   // Build effort before reaching a full stride. Braking stays responsive.
   const response = p.grounded ? (move ? 9 : 16) : move ? 6.5 : 2.8;
   const rate = p.grounded
@@ -98,9 +101,9 @@ function accelerate(p, move, run, dt, slow = false) {
   if (move * p.vx >= 8) p.dir = move;
 }
 
-function updateStamina(p, input, move, dt, oldX, wasGrounded, result) {
+function updateStamina(p, input, move, dt, oldX, wasGrounded, result, sprint) {
   const speed = dt > 0 ? Math.abs(p.x - oldX) / dt : 0;
-  const pace = wasGrounded && !p.ledge && input.run && !input.slow &&
+  const pace = wasGrounded && !p.ledge && sprint > 0 && !input.slow &&
     !input.down && !p.exhausted
       ? smooth(WALK_SPEED, RUN_SPEED, Math.min(move * p.vx, speed)) : 0;
   p.sprintTime = Math.min(SPRINT_BUILDUP, p.sprintTime + pace * dt);
@@ -152,13 +155,13 @@ function findLedge(p, approach, platforms, switches) {
   return closest;
 }
 
-function stepFreeMovement(p, input, move, dt, platforms, switches, result) {
+function stepFreeMovement(p, input, move, dt, platforms, switches, result, sprint) {
   const oldX = p.x;
   const oldY = p.y;
   const wasGrounded = p.grounded;
   p.coyote = wasGrounded ? COYOTE_TIME : Math.max(0, p.coyote - dt);
   if (input.jumpPressed) p.jumpBuffer = 0.14;
-  accelerate(p, move, input.run, dt, input.slow);
+  accelerate(p, move, input, dt, sprint);
 
   if (p.jumpBuffer > 0 && p.coyote > 0) {
     p.vy = -JUMP_SPEED;
@@ -314,6 +317,12 @@ export function stepPlayer(p, input, dt, platforms, switches) {
   const oldX = p.x;
   const wasGrounded = p.grounded;
   const move = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  if (!input.autoRun || !move || input.slow || input.down || move !== p.driveDir)
+    p.touchRunTime = 0;
+  else if (p.grounded)
+    p.touchRunTime = Math.min(TOUCH_RUN_FULL, p.touchRunTime + dt);
+  const sprint = input.slow || p.exhausted ? 0
+    : input.run ? 1 : smooth(TOUCH_RUN_START, TOUCH_RUN_FULL, p.touchRunTime);
   const result = {
     jumped: false,
     landed: 0,
@@ -324,8 +333,8 @@ export function stepPlayer(p, input, dt, platforms, switches) {
   p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
   p.ledgeCooldown = Math.max(0, p.ledgeCooldown - dt);
   if (p.ledge) stepLedge(p, input, move, dt, platforms, switches, result);
-  else stepFreeMovement(p, input, move, dt, platforms, switches, result);
-  updateStamina(p, input, move, dt, oldX, wasGrounded, result);
+  else stepFreeMovement(p, input, move, dt, platforms, switches, result, sprint);
+  updateStamina(p, input, move, dt, oldX, wasGrounded, result, sprint);
   p.accel = dt > 0 ? (p.vx - oldVx) / dt : 0;
 
   p.landing = damp(p.landing, 0, 13, dt);

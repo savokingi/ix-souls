@@ -79,11 +79,7 @@ try {
   await p.waitForFunction(() => window.ixSouls);
   await p.click("#start");
   await p.waitForFunction(() => window.ixSouls.state.mode === "playing");
-  await p.locator('[data-control="run"]').tap();
-  assert.equal(
-    await p.locator('[data-control="run"]').getAttribute("aria-pressed"),
-    "true",
-  );
+  assert.equal(await p.locator(".touch-move button").count(), 2);
   const client = await mobile.newCDPSession(p),
     right = await p.locator('[data-control="right"]').boundingBox();
   await client.send("Input.dispatchTouchEvent", {
@@ -95,23 +91,15 @@ try {
   await p.waitForTimeout(200);
   const earlySpeed = (await p.evaluate(() => window.ixSouls.state)).vx;
   assert.ok(earlySpeed > 0 && earlySpeed < 190, "Sprint builds speed gradually");
-  await p.waitForTimeout(650);
-  assert.ok(
-    (await p.evaluate(() => window.ixSouls.state)).vx > 300,
-    "Sprint toggle works with one held direction finger",
-  );
+  await p.waitForFunction(() => window.ixSouls.state.vx > 300, null, { timeout: 2600 });
   await client.send("Input.dispatchTouchEvent", {
     type: "touchEnd",
     touchPoints: [],
   });
-  await p.locator('[data-control="run"]').tap();
-  assert.equal(
-    await p.locator('[data-control="run"]').getAttribute("aria-pressed"),
-    "false",
-  );
+  await p.waitForFunction(() => Math.abs(window.ixSouls.state.vx) < 1);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: wake input lock, real short-jump grab, hanging, animated climb, release, one-finger mobile sprint toggle.",
+    "PASS: wake input lock, real short-jump grab, hanging, animated climb, release, and hold-to-sprint mobile controls.",
   );
 } finally {
   await browser.close();

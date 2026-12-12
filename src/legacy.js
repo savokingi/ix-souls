@@ -1,20 +1,23 @@
 import { clamp, damp, random, lerp, smooth } from "./math.js";
 import { createLevel, CHAPTERS, biomeAt } from "./level.js";
-import { createPlayer, stepPlayer } from "./physics.js?v=0.6.5";
+import { createPlayer, stepPlayer } from "./physics.js?v=0.6.7";
 import { updateStaminaMeter } from "./stamina.js";
-import { drawCat, updateCatRig } from "./cat.js?v=0.6.4";
+import { drawCat, updateCatRig } from "./cat.js?v=0.6.8";
 import {
   wakePose,
   homePose,
   WAKE_DURATION,
   HOME_DURATION,
 } from "./cinematics.js";
-import { WorldRenderer } from "./world.js?v=0.6.3";
+import { WorldRenderer } from "./world.js?v=0.6.9";
 import { AudioEngine } from "./audio.js?v=0.6.4";
+import { FRAME_STEP, CanvasResolution, captureScene, presentScene, followCamera, snapCamera, respawnShade } from "./presentation.js?v=0.6.9";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("scene"),
   ctx = canvas.getContext("2d", { alpha: false });
+const resolution = new CanvasResolution(canvas);
+let previousScene = null;
 const world = new WorldRenderer(),
   audio = new AudioEngine(),
   level = createLevel();
@@ -58,8 +61,14 @@ let last = 0,
   muted = false,
   saveData = null,
   interactPressed = false,
-  currentInteract = null;
+  currentInteract = null,
+  renderedMode = null;
 const coarse = matchMedia("(pointer: coarse)").matches;
+const touchPointers = new Map();
+if (coarse) {
+  document.querySelector(".pause-help").innerHTML =
+    "Стрелки слева — идти · Удерживай стрелку для разгона<br>↑ — прыжок / подтянуться · ↓ — отпустить край<br>Кнопка с котом — действие";
+}
 $("sound").classList.add("sound-on");
 $("sound").setAttribute("aria-label", "Выключить звук");
 $("sound").setAttribute("aria-pressed", "true");
@@ -105,16 +114,12 @@ function save() {
 saveData = readSave();
 $("continue").hidden = !saveData;
 function resize() {
-  const rect = canvas.getBoundingClientRect(),
-    dpr = Math.min(
-      window.devicePixelRatio || 1,
-      2,
-      Math.sqrt(4_000_000 / Math.max(1, rect.width * rect.height)),
-    );
+  const rect = canvas.getBoundingClientRect();
   view.h = 760;
   view.w = Math.max(500, (760 * rect.width) / Math.max(1, rect.height));
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
+  resolution.resize(rect.width, rect.height, window.devicePixelRatio || 1);
+  previousScene = null;
+  renderedMode = null;
   if (state.menu) {
     state.player.x = 180;
     state.player.y = 552;
@@ -128,13 +133,12 @@ resize();
 function clearInput() {
   for (const k of Object.keys(input)) input[k] = false;
   heldKeys?.clear();
+  touchPointers.clear();
+  state.player.touchRunTime = 0;
   interactPressed = false;
   document
     .querySelectorAll(".touch-controls .active")
     .forEach((b) => b.classList.remove("active"));
-  document
-    .querySelector('[data-control="run"]')
-    ?.setAttribute("aria-pressed", "false");
 }
 function notice(text, duration = 4) {
   $("notice").textContent = text;
@@ -197,8 +201,7 @@ function enterGame(continuing = false, fromWake = false) {
   state.catOpacity = 1;
   state.homeDepth = 0;
   view.zoom = 1;
-  view.camera.x = Math.max(0, state.player.x - view.w * 0.36);
-  view.camera.y = state.player.y - 552;
+  snapCamera(view, Math.max(0, state.player.x - view.w * 0.36), state.player.y - 552);
   $("intro").hidden = true;
   $("intro-footer").hidden = true;
   $("ending").hidden = true;
@@ -269,8 +272,7 @@ function menu() {
 }
 function respawn() {
   state.player = createPlayer(state.checkpoint.x, state.checkpoint.y);
-  view.camera.x = Math.max(0, state.player.x - view.w * 0.36);
-  view.camera.y = state.player.y - 552;
+  snapCamera(view, Math.max(0, state.player.x - view.w * 0.36), state.player.y - 552);
   state.respawn = 0.7;
   clearInput();
   notice("Мягкие лапы. Ещё одна попытка.", 2.5);
@@ -433,7 +435,7 @@ window.addEventListener("keyup", (e) => {
   heldKeys.delete(e.code);
   if (keymap[e.code]) {
     const k = keymap[e.code];
-    input[k] = [...heldKeys].some((code) => keymap[code] === k);
+    input[k] = [...heldKeys].some((code) => keymap[code] === k) || [...touchPointers.values()].includes(k);
   }
 });
 for (const button of document.querySelectorAll("[data-control]")) {
@@ -442,13 +444,7 @@ for (const button of document.querySelectorAll("[data-control]")) {
     if (state.mode !== "playing") return;
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
-    if (control === "run") {
-      input.run = !input.run;
-      button.classList.toggle("active", input.run);
-      button.setAttribute("aria-pressed", String(input.run));
-      audio.unlock();
-      return;
-    }
+    touchPointers.set(e.pointerId, control);
     button.classList.add("active");
     if (control === "interact") interactPressed = true;
     else {
@@ -461,9 +457,12 @@ for (const button of document.querySelectorAll("[data-control]")) {
   for (const name of ["pointerup", "pointercancel", "lostpointercapture"])
     button.addEventListener(name, (e) => {
       e.preventDefault();
-      if (control === "run") return;
-      button.classList.remove("active");
-      if (control !== "interact") input[control] = false;
+      touchPointers.delete(e.pointerId);
+      const touched = [...touchPointers.values()].includes(control);
+      if (!touched) button.classList.remove("active");
+      if (!touched && (control === "left" || control === "right")) state.player.touchRunTime = 0;
+      if (control !== "interact")
+        input[control] = touched || [...heldKeys].some((code) => keymap[code] === control);
     });
 }
 window.addEventListener("blur", () => {
@@ -534,9 +533,11 @@ function update(dt) {
   state.respawn = Math.max(0, state.respawn - dt);
   const p = state.player;
   if (state.respawn <= 0.34) {
+    const autoRun = touchPointers.size > 0
+      && [...touchPointers.values()].some((control) => control === "left" || control === "right");
     const result = stepPlayer(
       p,
-      input.dropPressed ? { ...input, down: true } : input,
+      autoRun || input.dropPressed ? { ...input, autoRun, down: input.down || input.dropPressed } : input,
       dt,
       level.platforms,
       state.switches,
@@ -635,12 +636,7 @@ function update(dt) {
     part.vy += 35 * dt;
   }
   state.particles = state.particles.filter((v) => v.life > 0);
-  const targetX = clamp(
-    p.x - view.w * 0.36 + p.vx * 0.12,
-    0,
-    Math.max(0, level.end - view.w + 90),
-  );
-  view.camera.x = damp(view.camera.x, targetX, 3.8, dt);
+  followCamera(view, p.x - view.w * 0.36, p.vx, 0, Math.max(0, level.end - view.w + 90), dt);
   view.camera.y = damp(view.camera.y, clamp(p.y - 540, -145, 95), 2.1, dt);
   audio.update(dt, {
     footfalls:p.rig?.touchdowns||[],
@@ -650,7 +646,7 @@ function update(dt) {
   });
   updateHUD();
 }
-function render() {
+function render(view, state) {
   updateStaminaMeter(state.player, state.mode);
   ctx.setTransform(canvas.width / view.w, 0, 0, canvas.height / view.h, 0, 0);
   ctx.save();
@@ -695,7 +691,7 @@ function render() {
     world.homeForeground(ctx, view, state);
   ctx.restore();
   if (state.respawn > 0) {
-    ctx.fillStyle = `rgba(3,8,24,${Math.sin(clamp(state.respawn / 0.7, 0, 1) * Math.PI) * 0.82})`;
+    ctx.fillStyle = `rgba(3,8,24,${respawnShade(state.respawn)})`;
     ctx.fillRect(0, 0, view.w, view.h);
   }
   if (state.screenFade > 0) {
@@ -704,17 +700,24 @@ function render() {
   }
 }
 function frame(now) {
-  const dt = Math.min((now - (last || now)) / 1000, 0.05);
+  const interval = (now - (last || now)) / 1000;
+  const dt = clamp(interval, 0, 0.05);
   last = now;
   if (state.mode !== "paused") {
     view.time += dt;
     accumulator += dt;
-    while (accumulator >= 1 / 120) {
-      update(1 / 120);
-      accumulator -= 1 / 120;
+    while (accumulator >= FRAME_STEP) {
+      if (accumulator < 2 * FRAME_STEP) previousScene = captureScene(view, state);
+      update(FRAME_STEP);
+      accumulator -= FRAME_STEP;
     }
+  } else previousScene = null;
+  if (state.mode !== "paused" || renderedMode !== state.mode) {
+    if (state.mode === "playing") resolution.sample(interval, Math.abs(view.cameraVelocity) > 195);
+    const shown = presentScene(view, state, previousScene, accumulator / FRAME_STEP);
+    render(shown.view, shown.state);
+    renderedMode = state.mode;
   }
-  render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
