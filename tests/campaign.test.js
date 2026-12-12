@@ -63,10 +63,10 @@ function explore(stage, switches = new Set()) {
   return visited;
 }
 
-test("campaign exposes 30 separate authored stages and fresh playable data", () => {
-  assert.equal(STAGES.length, 30);
+test("campaign exposes 34 separate authored stages and fresh playable data", () => {
+  assert.equal(STAGES.length, 34);
   assert.deepEqual([...new Set(STAGES.map(({ region }) => region))],
-    ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "home"]);
+    ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "mills", "lanternworks", "home"]);
   for (const key of ["id", "title", "description", "goal", "seed"]) {
     assert.ok(unique(STAGES.map((stage) => stage[key])), key);
   }
@@ -99,7 +99,7 @@ test("campaign exposes 30 separate authored stages and fresh playable data", () 
 
 test("campaign geometry and entity references are valid", () => {
   const knownTypes = new Set(["crate", "plate", "rope", "basket", "boat", "crow", "cover",
-    "wind", "train", "flood", "kitten", "guardian", "bell", "lantern", "fragile", "beam", "gate"]);
+    "wind", "train", "flood", "kitten", "guardian", "bell", "lantern", "fragile", "beam", "gate", "mouse"]);
   const usedTypes = new Set();
   for (const { index, title } of STAGES) {
     const stage = createStage(index);
@@ -108,7 +108,7 @@ test("campaign geometry and entity references are valid", () => {
     assert.ok(unique(entities.map(({ id }) => id)), title);
     const switches = new Set(entities.flatMap(({ id, type, controls }) =>
       controls ? [controls] : type === "kitten" ? [id] : []));
-    for (const ref of [...exit.requires, ...[...platforms, ...entities].map((item) => item.requires)]) {
+    for (const ref of [...exit.requires, ...[...platforms, ...entities].flatMap((item) => item.requires ?? [])]) {
       assert.ok(!ref || switches.has(ref), `${title}: ${ref}`);
     }
 
@@ -222,7 +222,7 @@ test("each escorted kitten can follow the live controller through its entire lev
   }
 });
 
-test("the live controller solves every required weighted plate, rope, bell and guardian", () => {
+test("the live controller solves every required interaction and shelter", () => {
   for (const { index, title } of STAGES) {
     const stage = createStage(index);
     if (!stage.exit.requires.length || stage.entities.some(({ type }) => type === "kitten")) continue;
@@ -242,8 +242,13 @@ test("the live controller solves every required weighted plate, rope, bell and g
         assert.ok(adventure.solved.has(flag), `${title}: ${flag}`);
       }
 
-      if (entity.controls && (entity.type === "bell" || entity.type === "lantern")) {
+      if (entity.controls && ["bell", "lantern", "mouse"].includes(entity.type)) {
         adventure.update(createPlayer(entity.x, entity.y), { action: true }, FRAME);
+        assert.ok(adventure.solved.has(entity.controls), `${title}: ${entity.controls}`);
+      }
+      if (entity.variant === "rain-shelter") {
+        const player = createPlayer(entity.x + entity.w / 2, entity.y);
+        for (let frame = 0; frame < 3 / FRAME; frame++) adventure.update(player, {}, FRAME);
         assert.ok(adventure.solved.has(entity.controls), `${title}: ${entity.controls}`);
       }
     }

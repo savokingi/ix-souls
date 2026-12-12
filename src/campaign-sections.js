@@ -186,8 +186,8 @@ const passages = [
 
 const approachGap = 104;
 
-export function expandedEnd(index, originalEnd, finalWidth) {
-  const passageLength = passages[index].flatMap(([landings]) => landings)
+export function expandedEnd(index, originalEnd, finalWidth, route = passages[index]) {
+  const passageLength = route.flatMap(([landings]) => landings)
     .reduce((length, [gap, width]) => length + gap + width, 0);
   return originalEnd + passageLength + approachGap + finalWidth;
 }
@@ -269,13 +269,13 @@ function addOverlook(stage, landings, index) {
   return ledges.at(-1);
 }
 
-export function extendStage(stage, index, material) {
+export function extendStage(stage, index, material, route = passages[index]) {
   const originalPlatforms = stage.platforms.filter(({ optional }) => !optional);
   const finalBank = originalPlatforms.at(-1);
   const kitten = stage.entities.find(({ type }) => type === "kitten");
   let edge = finalBank.x + finalBank.w;
 
-  for (const [chapter, [specs, overlook]] of passages[index].entries()) {
+  for (const [chapter, [specs, overlook]] of route.entries()) {
     const landings = specs.map(([gap, w, y, feature]) => {
       const x = edge + gap;
       edge = x + w;

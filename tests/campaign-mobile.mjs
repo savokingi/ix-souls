@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {STAGES} from '../src/campaign.js';
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const base=process.env.IX_SOULS_URL||'http://localhost:4173/';
 const errors=[];
@@ -9,7 +10,7 @@ try{
   await page.goto(base);await page.waitForFunction(()=>window.ixSouls);
   await page.screenshot({path:'docs/campaign-mobile-menu.png'});
   await page.click('#menu-map');await page.screenshot({path:'docs/campaign-mobile-map.png'});
-  assert.equal(await page.locator('[data-stage]').count(),30);
+  assert.equal(await page.locator('[data-stage]').count(),STAGES.length);
   await page.click('#close-map');await page.click('#start');
   await page.waitForFunction(()=>window.ixSouls.state.mode==='playing');
   await page.waitForTimeout(500);
@@ -48,9 +49,11 @@ try{
   assert.equal(await narrow.locator('#rotate').isVisible(),false,'desktop windows do not require phone rotation');
   await narrow.click('#start');await narrow.waitForFunction(()=>window.ixSouls.state.mode==='playing');
   assert.equal(await narrow.locator('#pause').isVisible(),true);
-  const narrowJourney=await narrow.locator('#journey').boundingBox(),narrowTools=await narrow.locator('.tools').boundingBox();
-  assert.ok(narrowJourney.x+narrowJourney.width<=narrowTools.x,'HUD and settings do not overlap');
+  assert.deepEqual(await narrow.locator('.topbar button:visible').evaluateAll(buttons=>buttons.map(button=>button.id)),['pause']);
+  assert.equal(await narrow.locator('#journey').isVisible(),false,'progress stays out of the playing view');
   await narrow.screenshot({path:'docs/campaign-narrow-desktop.png'});
+  await narrow.locator('#pause').click();
+  assert.equal(await narrow.locator('#journey').isVisible(),true,'progress is available in the pause menu');
   await narrow.close();
 
   // Exercise the real service-worker precache even though local development
@@ -62,7 +65,7 @@ try{
   await op.waitForFunction(()=>navigator.serviceWorker.controller);
   await offline.setOffline(true);await op.reload();await op.waitForFunction(()=>window.ixSouls);
   await op.click('#start');await op.waitForFunction(()=>window.ixSouls.state.mode==='playing');
-  assert.equal(await op.evaluate(()=>window.ixSouls.state.totalStages),30);
+  assert.equal(await op.evaluate(()=>window.ixSouls.state.totalStages),STAGES.length);
   await offline.close();
 
   const denied=await browser.newContext();

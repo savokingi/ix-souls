@@ -64,8 +64,10 @@ function groundAt(state) {
 }
 
 function wait(state, seconds, commands) {
+  const { adventure, player } = state;
+  const crouch = { down: true };
   for (let frame = 0; frame < Math.round(seconds / FRAME); frame++) {
-    if (!control(state, {}, commands)) return false;
+    if (!control(state, adventure.sheltered(player, crouch) ? crouch : {}, commands)) return false;
     if (state.adventure.completed) break;
   }
   return true;
@@ -293,7 +295,12 @@ export function planCampaignRoute(index) {
         }
         return false;
       }), `operate ${id} from ${describe(state)}`);
-    } else if (type === "kitten" || (entity.controls && (type === "bell" || type === "lantern"))) {
+    } else if (entity.variant === "rain-shelter") {
+      travelTo({ x: x + entity.w / 2, y }, id);
+      assert.ok(trial(state, (draft, commands) =>
+        wait(draft, 3, commands) && draft.adventure.solved.has(entity.controls)),
+        `wait under ${id} from ${describe(state)}`);
+    } else if (type === "kitten" || (entity.controls && ["bell", "lantern", "mouse"].includes(type))) {
       travelTo({ x: x - 25, y }, id);
       assert.ok(trial(state, (draft, commands) => control(draft, { action: true }, commands)),
         `interact with ${id} from ${describe(state)}`);

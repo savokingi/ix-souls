@@ -1,16 +1,16 @@
 import { clamp, damp, random, lerp, smooth } from "./math.js";
 import { createLevel, CHAPTERS, biomeAt } from "./level.js";
-import { createPlayer, stepPlayer } from "./physics.js?v=0.6.0";
+import { createPlayer, stepPlayer } from "./physics.js?v=0.6.5";
 import { updateStaminaMeter } from "./stamina.js";
-import { drawCat, updateCatRig } from "./cat.js?v=0.6.0";
+import { drawCat, updateCatRig } from "./cat.js?v=0.6.4";
 import {
   wakePose,
   homePose,
   WAKE_DURATION,
   HOME_DURATION,
 } from "./cinematics.js";
-import { WorldRenderer } from "./world.js";
-import { AudioEngine } from "./audio.js";
+import { WorldRenderer } from "./world.js?v=0.6.3";
+import { AudioEngine } from "./audio.js?v=0.6.4";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("scene"),
@@ -150,7 +150,9 @@ function showChapter(index) {
   $("chapter-title").textContent = ch.name;
   $("chapter-description").textContent = ch.description;
   $("chapter-card").classList.add("show");
+  state.chapterTitle = ch.name;
   state.chapterTimer = 4.5;
+  state.chapterCameraX = view.camera.x;
 }
 function updateHUD() {
   const count = `${state.collected.size} / ${level.memories.length}`,
@@ -540,7 +542,8 @@ function update(dt) {
       state.switches,
     );
     input.dropPressed = false;
-    updateCatRig(p, dt,{input,events:result,platforms:level.platforms,switches:state.switches});
+    updateCatRig(p, dt,{input,events:result,platforms:level.platforms,switches:state.switches,
+      attention:world.attention(state),reducedMotion:world.reduced});
     input.jumpPressed = false;
     if (result.jumped) audio.jump();
     if (result.grabbed) audio.land(0.15);
@@ -659,6 +662,7 @@ function render() {
     ctx.translate(-anchorX, -anchorY);
   }
   world.draw(ctx, view, state);
+  world.foreground(ctx, view, state);
   ctx.save();
   ctx.translate(-view.camera.x, -view.camera.y);
   const waking = state.mode === "awakening" ? wakePose(state.cinemaTime) : null;
@@ -684,11 +688,11 @@ function render() {
     sleep: state.mode === "menu" ? 1 : waking?.sleep || 0,
     stretch: waking?.stretch || 0,
     opacity: state.catOpacity,
+    light: world.p.light,
   });
   ctx.restore();
   if (state.mode === "homecoming" || state.mode === "ending")
     world.homeForeground(ctx, view, state);
-  world.foreground(ctx, view, state);
   ctx.restore();
   if (state.respawn > 0) {
     ctx.fillStyle = `rgba(3,8,24,${Math.sin(clamp(state.respawn / 0.7, 0, 1) * Math.PI) * 0.82})`;

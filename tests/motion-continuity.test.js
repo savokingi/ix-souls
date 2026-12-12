@@ -136,3 +136,47 @@ test("forepaws approach their seated positions as the torso settles", () => {
     );
   });
 });
+
+test("a resting rider sits while its paw contacts follow the moving deck", () => {
+  for (const exactOffset of [false, true]) {
+    const cat = createPlayer(500, floor.y);
+    cat.platform = "carrier";
+    const riding = { riding: true, attention: 0 };
+    const rig = updateCatMotion(cat, dt, riding);
+    for (let frame = 0; frame < 180; frame++) {
+      const offset = { x: 2, y: Math.sin(frame / 14) * 0.3 };
+      cat.x += offset.x;
+      cat.y += offset.y;
+      updateCatMotion(cat, dt, {
+        ...riding,
+        carrierDelta: exactOffset ? offset : undefined,
+      });
+      assert.equal(rig.gait, "idle");
+      if (frame === 90) assert.ok(rig.sitBlend > 0.95);
+      if (frame > 132) {
+        assert.ok(rig.feet.every((paw) => paw.stance));
+        assert.deepEqual(rig.touchdowns, []);
+      }
+    }
+
+    const planted = rig.feet.map((paw) => ({
+      x: paw.wx - cat.x,
+      y: paw.wy - cat.y,
+    }));
+    cat.x -= 2;
+    cat.y += 1;
+    updateCatMotion(cat, dt, riding);
+    rig.feet.forEach((paw, index) => {
+      assert.ok(Math.abs(paw.wx - cat.x - planted[index].x) < 1e-8);
+      assert.ok(Math.abs(paw.wy - cat.y - planted[index].y) < 1e-8);
+    });
+
+    cat.vx = 100;
+    for (let frame = 0; frame < 36; frame++) {
+      cat.x += 2 + cat.vx * dt;
+      updateCatMotion(cat, dt, { ...riding, input: { right: true } });
+    }
+    assert.equal(rig.gait, "walk");
+    assert.ok(rig.sitBlend < 0.1);
+  }
+});

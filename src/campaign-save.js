@@ -1,16 +1,28 @@
+import {STAGES} from './campaign.js?v=0.6.4';
+
 export const CAMPAIGN_STORAGE='ix-souls-campaign-v2';
 export const ROUTE_REVISION=2;
-export function emptyProgress(){return {version:2,routeRevision:ROUTE_REVISION,current:0,unlocked:0,levels:{}};}
-export function readProgress(storage,count=30){
+export const ORDER_REVISION=1;
+const ORIGINAL_STAGE_COUNT=30;
+const mapIndexById=new Map(STAGES.map(({id,index})=>[id,index]));
+
+export function emptyProgress(){return {version:2,routeRevision:ROUTE_REVISION,orderRevision:ORDER_REVISION,current:0,unlocked:0,levels:{}};}
+export function readProgress(storage,count=STAGES.length){
   try{
     const data=JSON.parse(storage.getItem(CAMPAIGN_STORAGE));
     if(data?.version!==2)return emptyProgress();
     const progress=emptyProgress();
-    progress.unlocked=Number.isInteger(data.unlocked)?Math.max(0,Math.min(count-1,data.unlocked)):0;
-    progress.current=Number.isInteger(data.current)?Math.max(0,Math.min(progress.unlocked,data.current)):0;
-    for(let i=0;i<count;i++){
+    const oldOrder=data.orderRevision!==ORDER_REVISION;
+    const savedCount=oldOrder?Math.min(count,ORIGINAL_STAGE_COUNT):count;
+    const mapIndex=i=>oldOrder&&count===STAGES.length?(mapIndexById.get(i)??i):i;
+    const savedUnlocked=Number.isInteger(data.unlocked)?Math.max(0,Math.min(savedCount-1,data.unlocked)):0;
+    const savedCurrent=Number.isInteger(data.current)?Math.max(0,Math.min(savedUnlocked,data.current)):0;
+    progress.unlocked=mapIndex(savedUnlocked);
+    progress.current=mapIndex(savedCurrent);
+    for(let i=0;i<savedCount;i++){
       const saved=data.levels?.[i];if(!saved||typeof saved!=='object')continue;
-      progress.levels[i]={completed:saved.completed===true,
+      const currentIndex=mapIndex(i);
+      progress.levels[currentIndex]={completed:saved.completed===true,
         memories:Array.isArray(saved.memories)?[...new Set(saved.memories.filter(n=>Number.isInteger(n)&&n>=0&&n<3))]:[],
         checkpoint:Number.isInteger(saved.checkpoint)?Math.max(0,Math.min(20,saved.checkpoint)):0,
         bestTime:Number.isFinite(saved.bestTime)?Math.max(0,Math.min(360000,saved.bestTime)):null,
@@ -18,9 +30,9 @@ export function readProgress(storage,count=30){
       if(data.routeRevision!==ROUTE_REVISION){
         // Old checkpoints and speed records describe the former short layouts.
         // Retain earned unlocks and memories, but start the expanded route safely.
-        progress.levels[i].checkpoint=0;
-        progress.levels[i].adventure=null;
-        progress.levels[i].bestTime=null;
+        progress.levels[currentIndex].checkpoint=0;
+        progress.levels[currentIndex].adventure=null;
+        progress.levels[currentIndex].bestTime=null;
       }
     }
     return progress;

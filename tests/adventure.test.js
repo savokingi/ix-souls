@@ -85,8 +85,47 @@ for (const type of ["basket", "boat"]) {
     assert.equal(player.platform, adventure.entities[0].surface.id);
     assert.ok(player.x > 670);
     assert.ok(Math.abs(player.y - adventure.entities[0].surface.y) < 0.1);
+    assert.equal(adventure.carrierFor(player), adventure.entities[0]);
   });
 }
+
+test("a mouse requires a nearby grounded swipe and stays in its burrow after a reload", () => {
+  const entities = [{ id: "mouse", type: "mouse", x: 290, y: 520, burrowX: 342, controls: "passage" }];
+  const { player, adventure, advance } = simulation(stage(entities, undefined, ["passage"]), 245);
+  player.grounded = false;
+  assert.ok(advance(dt, { action: true }, false)[0].meowed);
+  assert.ok(!adventure.isOpen("passage"));
+  player.grounded = true;
+  const [event] = advance(dt, { action: true });
+  assert.equal(event.scratch.dir, 1);
+  assert.ok(adventure.isOpen("passage"));
+  advance(0.7);
+  assert.equal(adventure.entities[0].x, 342);
+  const restored = new Adventure(stage(entities, undefined, ["passage"]), adventure.serialize());
+  assert.equal(restored.entities[0].progress, 1);
+  assert.equal(restored.entities[0].x, 342);
+});
+
+test("the rain clears only after staying under cover and remains clear after reloading", () => {
+  const entities = [{ id: "roots", type: "cover", variant: "rain-shelter", x: 240, y: 520, w: 105, controls: "dry" }];
+  const { player, adventure, advance } = simulation(stage(entities, undefined, ["dry"]), 225);
+  advance(3);
+  assert.equal(adventure.rainStrength, 1);
+  player.x = 280;
+  advance(1.7);
+  assert.ok(!adventure.isOpen("dry"));
+  player.x = 225;
+  advance(dt);
+  player.x = 280;
+  advance(0.8);
+  assert.ok(!adventure.isOpen("dry"));
+  advance(2.7);
+  assert.ok(adventure.isOpen("dry"));
+  assert.equal(adventure.rainStrength, 0);
+  const restored = new Adventure(stage(entities, undefined, ["dry"]), adventure.serialize());
+  assert.ok(restored.isOpen("dry"));
+  assert.equal(restored.rainStrength, 0);
+});
 
 test("crows warn before a reset, and crouching, meowing and bells change detection", () => {
   const entities = [

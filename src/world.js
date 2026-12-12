@@ -1,29 +1,13 @@
-import { clamp, lerp, smooth, random, mixColor } from "./math.js";
-import { regionWeights, regionAt, scenerySpans, REGIONS } from "./level.js";
-import { EnvironmentRenderer } from "./environment.js";
+import { clamp, smooth, random, mixColor } from "./math.js";
+import { CHAPTERS, regionWeights, regionAt, scenerySpans, REGIONS } from "./level.js";
+import { EnvironmentRenderer } from "./environment.js?v=0.6.2";
 import { MaterialTextures } from "./textures.js";
+import { blendLocationPalettes, locationPalette } from "./scenery-palette.js?v=0.6.3";
+import {
+  drawAqueduct, drawForestLayer, drawForestWatcher, drawLowFog, drawSceneText, drawSky,
+} from "./campaign-scenery.js?v=0.6.2";
 
-const PALETTES = {
-  city: { top: [8, 20, 46], mid: [36, 73, 113], bottom: [97, 122, 142], far: [40, 65, 87], near: [10, 19, 32] },
-  bridge: { top: [49, 28, 48], mid: [157, 72, 54], bottom: [218, 147, 95], far: [113, 64, 59], near: [32, 25, 34] },
-  forest: { top: [5, 23, 45], mid: [17, 61, 83], bottom: [54, 105, 117], far: [22, 61, 76], near: [7, 23, 31] },
-  canal: { top: [12, 30, 52], mid: [37, 83, 106], bottom: [101, 140, 148], far: [38, 77, 93], near: [10, 27, 38] },
-  garden: { top: [13, 35, 38], mid: [47, 85, 75], bottom: [137, 149, 109], far: [48, 77, 63], near: [13, 30, 27] },
-  cave: { top: [5, 14, 29], mid: [14, 40, 57], bottom: [38, 89, 104], far: [19, 48, 65], near: [7, 18, 30] },
-  observatory: { top: [14, 18, 43], mid: [52, 61, 101], bottom: [132, 125, 151], far: [58, 65, 96], near: [16, 23, 39] },
-  harbor: { top: [12, 27, 44], mid: [47, 77, 93], bottom: [121, 141, 146], far: [43, 68, 80], near: [13, 26, 34] },
-  station: { top: [24, 26, 39], mid: [78, 70, 77], bottom: [157, 125, 103], far: [70, 64, 71], near: [25, 25, 34] },
-  home: { top: [26, 24, 49], mid: [91, 67, 91], bottom: [174, 123, 111], far: [69, 61, 83], near: [23, 23, 36] },
-};
-function palette(weights) {
-  const out = {};
-  for (const key of Object.keys(PALETTES.city)) {
-    out[key] = [0, 0, 0];
-    for (const region of Object.keys(weights))
-      for (let i = 0; i < 3; i++) out[key][i] += PALETTES[region][key][i] * weights[region];
-  }
-  return out;
-}
+const FOREST_CLEARING = CHAPTERS[REGIONS.indexOf("forest")].x + 830;
 function fillPath(c, fn) {
   c.beginPath();
   fn(c);
@@ -89,7 +73,7 @@ export class WorldRenderer {
     }));
     this.scenes = Object.fromEntries(REGIONS.map((key) => {
       const weights = Object.fromEntries(REGIONS.map((region) => [region, Number(region === key)]));
-      return [key, { weights, p: palette(weights) }];
+      return [key, { weights, p: locationPalette(key) }];
     }));
   }
   draw(c, view, state) {
@@ -98,19 +82,18 @@ export class WorldRenderer {
     this.activeRegion = !state.menu && this.scenes[state.level.region] ? state.level.region : null;
     const { w, h, camera, time } = view,
       weights = this.activeRegion ? this.scenes[this.activeRegion].weights : regionWeights(state.menu ? 0 : state.player.x),
-      p = palette(weights),
+      p = blendLocationPalettes(weights),
       forest = weights.forest;
     this.weights = weights;
     this.p = p;
     this.forest = forest;
     this.playerScreenX = state.player.x - camera.x;
-    this.guardianAnchor = this.activeRegion ? state.level.end * 0.35 : 5500;
     this.spans = this.activeRegion ? [{ key: this.activeRegion, left: 0, right: w }] : scenerySpans(camera.x, w);
-    this.environment.sky(c, view, p, weights);
+    drawSky(c, view, p, state.menu ? "city" : this.activeRegion || regionAt(state.player.x), this.environment.stars, this.reduced);
     for (const span of this.spans) {
       c.save();
       c.beginPath(); c.rect(span.left, 0, span.right - span.left, h); c.clip();
-      this.scenery(c, view, state, span.key);
+      this.scenery(c, view, state, span.key, { ...this.scenes[span.key], lettering: true });
       c.restore();
     }
     // A narrow veil joins opaque locations without transparent architecture.
@@ -149,7 +132,7 @@ export class WorldRenderer {
     if (reveal > 0) {
       for (const cp of state.level.checkpoints)
         if (cp.x > camera.x - 100 && cp.x < camera.x + w + 100)
-          this.lantern(c, cp.x, cp.y, time, cp.x <= state.checkpoint.x);
+          this.lantern(c, cp.x, cp.y, time, cp.x === state.checkpoint.x);
       for (const obj of state.level.interactions)
         if (obj.x > camera.x - 100 && obj.x < camera.x + w + 100)
           this.object(c, obj, time, state);
@@ -159,7 +142,7 @@ export class WorldRenderer {
           m.x > camera.x - 50 &&
           m.x < camera.x + w + 50
         )
-          this.memory(c, m, time);
+          this.memory(c, m, this.reduced ? 0 : time);
     }
     if (reveal < 1) {
       c.globalAlpha = 1 - reveal;
@@ -177,26 +160,35 @@ export class WorldRenderer {
     c.globalAlpha = 1;
     c.restore();
   }
-  scenery(c, view, state, key) {
-    const { p, weights } = this.scenes[key];
+  scenery(c, view, state, key, {
+    p, weights, background = view, seed = 0, clearing = FOREST_CLEARING, phase = 0, lettering = false, drawRegion,
+  } = this.scenes[key]) {
+    const still = this.reduced ? { ...view, time: 0 } : view;
     for (let i = 0; i < 5; i++) {
-      c.save();
-      const factor = key === "forest" ? this.trees[i].factor : this.layers[i].factor;
-      c.translate(-view.camera.x * factor, -view.camera.y * factor);
-      if (key === "city" || key === "home") this.cityLayer(c, view, i, p);
-      if (key === "bridge" && (i === 1 || i === 3)) this.arcades(c, view, i, p, 1);
-      if (key === "forest") this.treeLayer(c, view, i, p);
-      c.restore();
-      // Home has its own city architecture, without another mountain scene.
-      if (key !== "home") this.environment.layer(c, view, i, p, weights);
-      if (key === "forest" && i === 1) this.guardian(c, view, 1, state);
-      if (i < 3) {
-        const mist = c.createLinearGradient(0, 310, 0, view.h);
-        mist.addColorStop(0, "rgba(" + p.mid.map(Math.round) + ",0)");
-        mist.addColorStop(1, "rgba(" + p.mid.map(Math.round) + ",.09)");
-        c.fillStyle = mist; c.fillRect(0, 310, view.w, view.h - 310);
+      if (key === "forest") {
+        drawForestLayer(c, view, p, this.trees[i], i, seed, this.playerScreenX, this.reduced);
+        if (i === 1) drawForestWatcher(c, view, p, clearing, phase, this.reduced);
+      } else if (key === "bridge") {
+        if (i === 1 || i === 3) drawAqueduct(c, still, p, i === 1, seed);
+      } else if (key === "city" || key === "home") {
+        const factor = this.layers[i].factor;
+        c.save();
+        c.translate(-background.camera.x * factor, -view.camera.y * factor + (state.menu ? 31 : 0));
+        this.cityLayer(c, background, i, p, .47);
+        c.restore();
+      } else if (drawRegion) {
+        drawRegion(c, view, p, key, i, seed, this.reduced);
+      } else {
+        this.environment.layer(c, background, i, p, weights);
       }
+      if (lettering && i === (key === "forest" ? 2 : 0)) drawSceneText(c, view, state, p, this.reduced);
+      if (i === 1 || i === 3) drawLowFog(c, view, p, i === 1 ? 0 : 1, this.reduced);
     }
+  }
+  attention(state) {
+    const { x, dir } = state.player;
+    if (regionAt(x) !== "forest" || (FOREST_CLEARING - x) * dir < -20) return 0;
+    return smooth(470, 120, Math.abs(FOREST_CLEARING - x)) * .9;
   }
   boundary(c, view, x, next) {
     c.save();
@@ -204,25 +196,24 @@ export class WorldRenderer {
     c.translate(x, y);
     if (next === "forest") {
       // The first old tree forms the end of the aqueduct, hiding the scene cut.
-      c.fillStyle = "#193a40";
+      c.fillStyle = mixColor(this.p.far, this.p.near, .81);
       fillPath(c, () => {
         c.moveTo(-26, 960); c.quadraticCurveTo(-15, 520, -22, -50);
         c.lineTo(15, -50); c.quadraticCurveTo(10, 500, 33, 960); c.closePath();
       });
-      c.save(); c.clip(); this.materials.fill(c, "bark", -35, -50, 75, 1010); c.restore();
-      c.strokeStyle = "#244e4c"; c.lineWidth = 6;
+      c.strokeStyle = mixColor(this.p.far, this.p.near, .69); c.lineWidth = 3;
       c.beginPath(); c.moveTo(0, 170); c.quadraticCurveTo(57, 134, 83, 87);
       c.moveTo(0, 275); c.quadraticCurveTo(-63, 225, -78, 195); c.stroke();
     } else if (next === "cave" || next === "observatory" || next === "harbor") {
-      c.fillStyle = next === "harbor" ? "#263b46" : "#1c303f";
+      c.fillStyle = mixColor(this.p.far, this.p.near, .67);
       fillPath(c, () => {
         c.moveTo(-30, 950); c.lineTo(-24, 580); c.lineTo(-37, 396);
         c.lineTo(-17, 246); c.lineTo(-24, 95); c.lineTo(-8, -20);
         c.lineTo(30, -20); c.lineTo(19, 186); c.lineTo(38, 330);
         c.lineTo(20, 490); c.lineTo(35, 950); c.closePath();
       });
-      c.save(); c.clip(); this.materials.fill(c, "rock", -40, -20, 80, 980); c.restore();
-      c.strokeStyle = "rgba(139,174,175,.22)"; c.lineWidth = 1.4;
+      c.save(); c.clip(); this.materials.fill(c, "rock", -40, -20, 80, 980, .14); c.restore();
+      c.strokeStyle = mixColor(this.p.far, this.p.near, .53); c.lineWidth = 1.2;
       c.beginPath(); c.moveTo(-7, 45); c.lineTo(5, 147); c.lineTo(-4, 240);
       c.moveTo(8, 335); c.lineTo(-8, 405); c.lineTo(2, 530); c.stroke();
     } else {
@@ -245,7 +236,7 @@ export class WorldRenderer {
     }
     c.restore();
   }
-  cityLayer(c, v, i, p) {
+  cityLayer(c, v, i, p, detail = 1) {
     const layer = this.layers[i], base = 466 + i * 40;
     const wall = mixColor(p.far, p.near, (i + 1) / 6);
     const roof = mixColor(p.far, p.near, (i + 1.6) / 6);
@@ -255,7 +246,7 @@ export class WorldRenderer {
       const top = base - b.h * (0.5 + i * 0.1), ridge = top - 12 - b.roof * 27;
       const r = random(b.seed);
       c.fillStyle = wall; c.fillRect(b.x, top, b.w, 960 - top);
-      if (i > 1) this.materials.fill(c, "brick", b.x + 1, top, b.w - 2, 960 - top, (i - 1) * 0.19);
+      if (i > 1) this.materials.fill(c, "brick", b.x + 1, top, b.w - 2, 960 - top, (i - 1) * 0.19 * detail);
       c.fillStyle = roof;
       fillPath(c, () => {
         c.moveTo(b.x - 4, top + 2);
@@ -268,7 +259,7 @@ export class WorldRenderer {
         c.lineTo(b.x + b.w + 4, top + 2); c.closePath();
       });
       if (i >= 3) {
-        c.save(); c.clip(); this.materials.fill(c, "roof", b.x - 5, ridge - 10, b.w + 10, top - ridge + 14, 0.5); c.restore();
+        c.save(); c.clip(); this.materials.fill(c, "roof", b.x - 5, ridge - 10, b.w + 10, top - ridge + 14, 0.5 * detail); c.restore();
       }
       c.fillStyle = roof; c.fillRect(b.x - 4, top + 2, b.w + 8, 4);
       c.fillRect(b.x + b.w * 0.69, ridge - 13, 9, 23);
@@ -286,7 +277,7 @@ export class WorldRenderer {
         for (let yy = top + 20; yy < Math.min(base + 45, 720); yy += 28) {
           for (let xx = b.x + 13; xx < b.x + b.w - 10; xx += 22) {
             const lit = r() > 0.78;
-            c.fillStyle = lit ? "rgba(233,182,115," + (0.17 + i * 0.085) + ")" : "rgba(132,168,186," + (0.025 + i * 0.018) + ")";
+            c.fillStyle = lit ? "rgba(233,182,115," + (0.17 + i * 0.085) * detail + ")" : "rgba(132,168,186," + (0.025 + i * 0.018) * detail + ")";
             c.fillRect(xx, yy, ww, wh);
             if (i > 2) {
               c.fillStyle = roof; c.fillRect(xx + 3, yy, 1, wh);
@@ -321,221 +312,6 @@ export class WorldRenderer {
       }
     }
   }
-  arcades(c, v, i, p, amount) {
-    if (amount < 0.01) return;
-    c.globalAlpha = amount;
-    const f = this.layers[i].factor,
-      left = v.camera.x * f - 500;
-    const width = i === 1 ? 290 : 430,
-      top = i === 1 ? 205 : 355,
-      thick = i === 1 ? 31 : 47;
-    const slope = i === 1 ? -0.1 : 0.11,
-      center = 1500;
-    const topAt = (x) => top + (x - center) * slope;
-    const start = Math.floor(left / width) * width,
-      end = left + v.w + width * 2;
-    c.fillStyle = mixColor(p.far, p.near, i === 1 ? 0.15 : 0.52);
-    fillPath(c, () => {
-      c.moveTo(start, topAt(start));
-      c.lineTo(end, topAt(end));
-      c.lineTo(end, topAt(end) + thick);
-      c.lineTo(start, topAt(start) + thick);
-    });
-    for (let x = start; x < end; x += width) {
-      fillPath(c, () => {
-        c.moveTo(x, topAt(x));
-        c.lineTo(x, 1100);
-        c.lineTo(x + width * 0.2, 1100);
-        c.lineTo(x + width * 0.2, topAt(x + width * 0.2) + 155);
-        c.bezierCurveTo(
-          x + width * 0.2,
-          topAt(x + width * 0.2) + 62,
-          x + width * 0.85,
-          topAt(x + width * 0.85) + 62,
-          x + width * 0.85,
-          topAt(x + width * 0.85) + 155,
-        );
-        c.lineTo(x + width * 0.85, 1100);
-        c.lineTo(x + width, 1100);
-        c.lineTo(x + width, topAt(x + width));
-        c.closePath();
-      });
-      c.save(); c.clip();
-      this.materials.fill(c, "stone", x, topAt(x) - 2, width, 1102 - topAt(x), i === 1 ? 0.36 : 0.8);
-      c.restore();
-      c.strokeStyle = mixColor(p.far, [187,161,126], i === 1 ? 0.12 : 0.25);
-      c.lineWidth = i === 1 ? 5 : 10;
-      c.beginPath();
-      c.moveTo(x + width * 0.2, topAt(x + width * 0.2) + 175);
-      c.lineTo(x + width * 0.2, topAt(x + width * 0.2) + 155);
-      c.bezierCurveTo(x + width * 0.2, topAt(x + width * 0.2) + 62,
-        x + width * 0.85, topAt(x + width * 0.85) + 62,
-        x + width * 0.85, topAt(x + width * 0.85) + 155);
-      c.stroke();
-      c.fillStyle = mixColor(p.far, p.near, i === 1 ? 0.15 : 0.52);
-      fillPath(c, () => { c.moveTo(x, topAt(x) - 3); c.lineTo(x + width, topAt(x + width) - 3);
-        c.lineTo(x + width, topAt(x + width) + 2); c.lineTo(x, topAt(x) + 2); c.closePath(); });
-      if (i === 3) {
-        c.strokeStyle = mixColor(p.far, p.near, 0.8);
-        c.lineWidth = 2.5;
-        c.beginPath();
-        c.moveTo(x + 30, topAt(x + 30) + thick);
-        c.bezierCurveTo(
-          x + 50,
-          topAt(x + 50) + 220,
-          x + 130,
-          topAt(x + 130) + 250,
-          x + 150,
-          topAt(x + 150) + thick,
-        );
-        c.stroke();
-      }
-    }
-    c.globalAlpha = 1;
-  }
-  treeLayer(c, v, i, p, foreground = false) {
-    const layer = this.trees[i],
-      left = v.camera.x * layer.factor - 150;
-    c.fillStyle = mixColor(p.far, p.near, foreground ? 1 : (i + 1) / 6);
-    c.strokeStyle = c.fillStyle;
-    for (const tr of layer.items) {
-      if (tr.x < left - 100 || tr.x > left + v.w + 200) continue;
-      const baseOpacity = c.globalAlpha;
-      if (foreground)
-        c.globalAlpha *= lerp(
-          0.08,
-          1,
-          smooth(
-            32,
-            115,
-            Math.abs(tr.x - v.camera.x * layer.factor - this.playerScreenX),
-          ),
-        );
-      const base = foreground ? 930 : 760 + i * 25,
-        top = base - tr.h - 140,
-        r = random(tr.seed);
-      fillPath(c, () => {
-        c.moveTo(tr.x - tr.w * 0.75, base);
-        c.quadraticCurveTo(
-          tr.x - tr.w * 0.4,
-          base - 300,
-          tr.x - tr.w * 0.28 + tr.tilt * 300,
-          top,
-        );
-        c.lineTo(tr.x + tr.w * 0.27 + tr.tilt * 300, top);
-        c.quadraticCurveTo(
-          tr.x + tr.w * 0.32,
-          base - 240,
-          tr.x + tr.w * 0.7,
-          base,
-        );
-      });
-      c.save(); c.clip();
-      this.materials.fill(c, "bark", tr.x - tr.w, top, tr.w * 2, base - top, foreground ? 0.65 : i * 0.22);
-      c.restore();
-      if (i >= 2) {
-        c.strokeStyle = mixColor(p.far, [123,151,117], foreground ? 0.14 : 0.28);
-        c.lineWidth = 0.8;
-        for (let j = 0; j < 5; j++) {
-          const yy = 110 + r() * 460, xx = tr.x + (r() - 0.5) * tr.w * 0.45;
-          c.beginPath(); c.ellipse(xx, yy, 1.8 + tr.w * 0.06, 8 + r() * 13, tr.tilt * 4, 0, Math.PI * 2); c.stroke();
-        }
-      }
-      c.strokeStyle = mixColor(p.far, p.near, foreground ? 1 : (i + 1) / 6);
-      c.lineWidth = 0.8 + i * 0.32;
-      const opacity = c.globalAlpha;
-      c.globalAlpha *= i < 2 ? 0.25 : i < 4 ? 0.45 : 0.7;
-      for (let j = 0; j < (i < 2 ? 3 : i < 4 ? 6 : 8); j++) {
-        const y = top + 180 + r() * 630,
-          side = r() > 0.5 ? 1 : -1,
-          length = 25 + r() * (i < 3 ? 55 : 100);
-        c.beginPath();
-        c.moveTo(tr.x, y + 15);
-        c.quadraticCurveTo(
-          tr.x + side * length * 0.4,
-          y + 24,
-          tr.x + side * length,
-          y,
-        );
-        c.stroke();
-        if (i >= 2) {
-          const bx = tr.x + side * length;
-          c.fillStyle = mixColor(p.far, [58,101,91], foreground ? 0.1 : 0.22);
-          for (let leaf = 0; leaf < 7; leaf++) {
-            const lx = bx - side * leaf * 6, ly = y - 5 - Math.sin(leaf * 0.6) * 8;
-            c.beginPath(); c.ellipse(lx, ly, 5 + i, 2 + i * 0.3, side * 0.45, 0, Math.PI * 2); c.fill();
-          }
-        }
-        if (i > 2 && r() > 0.7) {
-          c.beginPath();
-          c.moveTo(tr.x + side * length * 0.6, y + 13);
-          c.lineTo(tr.x + side * length * 0.7, y - 8);
-          c.stroke();
-        }
-      }
-      c.globalAlpha = baseOpacity;
-    }
-    if (!foreground) {
-      fillPath(c, () => {
-        c.moveTo(left - 200, 1000);
-        for (let x = left - 200; x < left + v.w + 300; x += 60) {
-          const y =
-            640 +
-            i * 23 +
-            Math.sin(x * 0.003 + i) * 28 +
-            Math.sin(x * 0.008) * 15;
-          c.lineTo(x, y);
-        }
-        c.lineTo(left + v.w + 300, 1000);
-        c.closePath();
-      });
-    }
-  }
-  guardian(c, v, forest, state, small = false) {
-    const x = small
-        ? v.w * 0.23 - (v.camera.x - this.guardianAnchor) * 0.035
-        : v.w * 0.7 - (v.camera.x - this.guardianAnchor) * 0.05,
-      y = (small ? 375 : 285) - v.camera.y * 0.25;
-    c.save();
-    c.globalAlpha = forest * 0.26;
-    c.translate(x, y);
-    if (small) c.scale(0.58, 0.58);
-    c.fillStyle = "#03103c";
-    fillPath(c, () => {
-      c.moveTo(-100, 30);
-      c.lineTo(-110, -135);
-      c.lineTo(-32, -82);
-      c.quadraticCurveTo(25, -100, 62, -75);
-      c.lineTo(133, -140);
-      c.lineTo(122, 22);
-      c.bezierCurveTo(171, 170, 126, 260, 125, 420);
-      c.lineTo(-73, 420);
-      c.bezierCurveTo(-88, 260, -142, 130, -100, 30);
-    });
-    c.globalAlpha = forest * (state.switches.has("tree") ? 0.9 : 0.65);
-    const glow = c.createRadialGradient(8, -5, 2, 8, -5, 100);
-    glow.addColorStop(0, "rgba(184,216,255,.25)");
-    glow.addColorStop(1, "rgba(160,205,255,0)");
-    c.fillStyle = glow;
-    c.fillRect(-120, -120, 260, 240);
-    if ((v.time + (small ? 4.7 : 0)) % 12 < 11.85) {
-      c.fillStyle = "#dbeaff";
-      c.shadowColor = "#bbd5ff";
-      c.shadowBlur = 22;
-      fillPath(c, () => {
-        c.moveTo(-66, -20);
-        c.quadraticCurveTo(-31, -39, -18, -9);
-        c.quadraticCurveTo(-48, 3, -66, -20);
-      });
-      fillPath(c, () => {
-        c.moveTo(41, -10);
-        c.quadraticCurveTo(57, -42, 91, -37);
-        c.quadraticCurveTo(85, -8, 41, -10);
-      });
-    }
-    c.restore();
-    if (!small) this.guardian(c, v, forest * 0.85, state, true);
-  }
   platform(c, s, t, p, switches = new Set()) {
     const { x, w, y, type } = s, r = random(s.id * 136 + 37);
     const region = this.activeRegion || regionAt(x + w / 2);
@@ -554,7 +330,7 @@ export class WorldRenderer {
       g.addColorStop(0.48, mixColor(p.near, p.far, 0.12));
       g.addColorStop(1, ink);
       c.fillStyle = g; c.fillRect(x - 8, y - 8, w + 16, bottom - y + 16);
-      this.materials.fill(c, material, x - 8, y - 8, w + 16, bottom - y + 16);
+      this.materials.fill(c, material, x - 8, y - 8, w + 16, bottom - y + 16, .26);
       c.restore();
     };
     c.fillStyle = ink;
@@ -924,9 +700,7 @@ export class WorldRenderer {
       c.save(); c.beginPath(); c.rect(span.left, 0, span.right - span.left, v.h); c.clip();
       if (span.key !== "home") this.environment.foreground(c, v, scene.p, scene.weights);
       if (span.key === "forest") {
-        c.globalAlpha = 0.7;
-        c.translate(-v.camera.x * 1.14, -v.camera.y * 1.14);
-        this.treeLayer(c, v, 5, scene.p, true);
+        drawForestLayer(c, v, scene.p, this.trees[5], 5, 0, this.playerScreenX, this.reduced);
       }
       c.restore();
     }
@@ -959,7 +733,7 @@ export class WorldRenderer {
             v.h;
         c.globalAlpha =
           (forest > 0.5 ? 0.14 : 0.06) + Math.sin(v.time + m.phase) * 0.025;
-        c.fillStyle = forest > 0.5 ? "#b3caff" : "#c5d5ec";
+        c.fillStyle = `rgb(${p.light})`;
         c.beginPath();
         c.arc(x, y, m.s * 0.6, 0, Math.PI * 2);
         c.fill();

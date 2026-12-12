@@ -32,6 +32,24 @@ test("starting and changing from a walk to a sprint build acceleration over seve
   assert.ok(walking.vx < WALK_SPEED + 60);
 });
 
+test("short bursts use little stamina and sustained effort builds through brief interruptions", () => {
+  const cat = createPlayer(500, floor.y);
+  step(cat, sprint, 1);
+  const burstCost = 1 - cat.stamina;
+  assert.ok(burstCost > 0 && burstCost < 0.04);
+
+  step(cat, sprint, 3);
+  const staminaAtFour = cat.stamina;
+  step(cat, sprint, 1);
+  const staminaAtFive = cat.stamina;
+  assert.ok(staminaAtFour - staminaAtFive > 2 * burstCost);
+
+  step(cat, {}, 0.3);
+  assert.equal(cat.stamina, staminaAtFive);
+  step(cat, sprint, 1);
+  assert.ok(staminaAtFive - cat.stamina > 2 * burstCost);
+});
+
 test("sprinting drains reserves, slows progressively and needs recovery before resuming", () => {
   const cat = createPlayer(500, floor.y);
   let exhausted = false;

@@ -30,13 +30,12 @@ try {
     window.paintWorld = (x, width = 1280, cameraY = 0) => {
       const state = stateAt(x), view = { w: width, h: 760, time: 12, camera: { x: x - width * 0.36, y: cameraY } };
       c.setTransform(canvas.width / width, 0, 0, canvas.height / 760, 0, 0);
-      world.draw(c, view, state);
+      world.draw(c, view, state); world.foreground(c, view, state);
       c.save(); c.translate(-view.camera.x, -view.camera.y);
-      drawCat(c, state.player, 12); c.restore(); world.foreground(c, view, state);
+      drawCat(c, state.player, 12, { light: world.p.light }); c.restore();
     };
     const probe = new WorldRenderer();
     const colors = REGIONS.map((_, i) => [31 + i * 19, 53 + i * 11, 77 + i * 7]);
-    probe.environment.sky = () => {};
     probe.scenery = (ctx, view, _state, key) => {
       ctx.fillStyle = "rgb(" + colors[REGIONS.indexOf(key)] + ")";
       ctx.fillRect(0, 0, view.w, view.h);

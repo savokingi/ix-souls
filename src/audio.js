@@ -107,7 +107,7 @@ export class AudioEngine {
     return !this.muted && this.context?.state === "running";
   }
 
-  update(dt, { biome, speed, grounded,footfalls } = {}) {
+  update(dt, { biome, speed, grounded,footfalls, rain = 0 } = {}) {
     if (!this.audible) return;
     const elapsed = clamp(dt, 0, 0.12);
     const name =
@@ -115,11 +115,14 @@ export class AudioEngine {
         ? "forest"
         : "roofs";
     const scene = AMBIENCE[name];
-    if (this.biome !== name) {
+    const rainLevel = Math.round(clamp(rain, 0, 1) * 12) / 12;
+    if (this.biome !== name || this.rainLevel !== rainLevel) {
       const now = this.context.currentTime;
-      this.windGain.gain.setTargetAtTime(scene.wind, now, 1.4);
-      this.windFilter.frequency.setTargetAtTime(scene.filter, now, 1.4);
+      const fade = rainLevel > 0 || this.rainLevel > 0 ? 0.28 : 1.4;
+      this.windGain.gain.setTargetAtTime(scene.wind + rainLevel * 0.17, now, fade);
+      this.windFilter.frequency.setTargetAtTime(scene.filter + rainLevel * 1250, now, fade);
       this.biome = name;
+      this.rainLevel = rainLevel;
     }
 
     this.ambientDelay -= elapsed;
@@ -173,6 +176,11 @@ export class AudioEngine {
   interact() {
     this.tone(293.66, 0.22, 0.12, { attack: 0.025 });
     this.tone(440, 0.34, 0.088, { attack: 0.045, delay: 0.08 });
+  }
+
+  scratch() {
+    this.noise(0.078, 0.079, 1840);
+    this.tone(910, 0.08, 0.043, { end: 610, delay: 0.12 });
   }
 
   checkpoint() {

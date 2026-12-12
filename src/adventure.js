@@ -1,7 +1,7 @@
 import { clamp, damp, lerp } from "./math.js";
 
 const ranges = {
-  crate: 75, rope: 75, kitten: 125, bell: 74, lantern: 74,
+  crate: 75, rope: 75, kitten: 125, bell: 74, lantern: 74, mouse: 54,
 };
 const prompts = {
   crate: "Удерживай E и нажми влево или вправо, чтобы двигать ящик",
@@ -9,6 +9,7 @@ const prompts = {
   kitten: "Нажми E, чтобы позвать котёнка",
   bell: "Нажми E, чтобы позвонить",
   lantern: "Нажми E, чтобы зажечь фонарь",
+  mouse: "Нажми E, чтобы царапнуть мышку",
 };
 const notices = {
   rope: "Натянутый трос опустил переход.",
@@ -17,6 +18,7 @@ const notices = {
   bell: "Звон отвлёк ворон.",
   lantern: "Фонарь загорелся.",
   guardian: "Хранитель открыл лунную тропу.",
+  mouse: "Мышка юркнула в норку.",
 };
 const initialStats = { meows: 0, resets: 0, distractions: 0, puzzles: 0 };
 const distance = (entity, player) => Math.abs(entity.x - player.x);
@@ -51,14 +53,17 @@ export class Adventure {
     this.crows = this.entities.filter(({ type }) => type === "crow");
     this.crates = this.entities.filter(({ type }) => type === "crate");
     this.covers = this.entities.filter(({ type }) => type === "cover");
+    this.rainShelter = this.covers.find(({ variant }) => variant === "rain-shelter");
     this.plates = this.entities.filter(({ type }) => type === "plate");
+    this.carriers = this.entities.filter(({ type }) => type === "basket" || type === "boat");
     this.checkpoints = stage.checkpoints?.length ? stage.checkpoints : [stage.spawn];
     this.checkpointIndex = Number.isSafeInteger(saved?.checkpoint)
       && saved.checkpoint >= 0 && saved.checkpoint < this.checkpoints.length
       ? saved.checkpoint : 0;
     this.checkpoint = this.checkpoints[this.checkpointIndex];
     const allowed = new Set(this.entities
-      .filter(({ type }) => ["plate", "rope", "guardian", "bell", "lantern", "kitten"].includes(type))
+      .filter((entity) => entity === this.rainShelter
+        || ["plate", "rope", "guardian", "bell", "lantern", "kitten", "mouse"].includes(entity.type))
       .map((entity) => entity.type === "kitten" ? entity.id : control(entity)));
     this.solved = new Set(saved?.stage === stage.id && Array.isArray(saved.switches)
       ? saved.switches.filter((value) => allowed.has(value)) : []);
@@ -67,6 +72,11 @@ export class Adventure {
       this.checkpoint = this.checkpoints[0];
     }
     this.switches = new Set(this.solved);
+    if (this.rainShelter && this.solved.has(control(this.rainShelter))) {
+      this.rainShelter.active = true;
+      this.rainShelter.progress = 1;
+      this.rainShelter.timer = 1;
+    }
     this.time = 0;
     this.meow = null;
     this.tug = 0;
@@ -79,14 +89,20 @@ export class Adventure {
     }
     stage.platforms = stage.platforms.filter((surface) => !surface.adventure);
     let nextPlatformId = Math.min(0, ...stage.platforms.map(({ id }) => id)) - 1;
+    for (const entity of this.carriers) {
+      entity.w ??= entity.type === "basket" ? 100 : 138;
+      entity.surface = {
+        id: nextPlatformId--, x: entity.x - entity.w / 2, y: entity.y,
+        w: entity.w, type: "wood", oneWay: true, adventure: true,
+      };
+      stage.platforms.push(entity.surface);
+    }
     for (const entity of this.entities) {
-      if (entity.type === "basket" || entity.type === "boat") {
-        entity.w ??= entity.type === "basket" ? 100 : 138;
-        entity.surface = {
-          id: nextPlatformId--, x: entity.x - entity.w / 2, y: entity.y,
-          w: entity.w, type: "wood", oneWay: true, adventure: true,
-        };
-        stage.platforms.push(entity.surface);
+      if (entity.type === "mouse") {
+        entity.active = this.solved.has(control(entity));
+        entity.progress = Number(entity.active);
+        entity.dir = 1;
+        if (entity.active) entity.x = entity.burrowX;
       }
       if (entity.type === "fragile") {
         entity.surface = stage.platforms.find(({ id }) => id === entity.platformId);
@@ -161,6 +177,14 @@ export class Adventure {
       entity.alert = 0;
       entity.timer = 0;
       entity.progress = 0;
+      if (entity === this.rainShelter && entity.active) {
+        entity.progress = 1;
+        entity.timer = 1;
+      }
+      if (entity.type === "mouse") {
+        entity.progress = Number(entity.active);
+        entity.x = entity.active ? entity.burrowX : entity.startX;
+      }
       if (entity.type === "crow") entity.distractedUntil = 0;
       if (entity.intact) this.switches.add(entity.intact);
       if (entity.type === "crate" && !entity.latched) {
@@ -185,6 +209,7 @@ export class Adventure {
     let best = Infinity;
     for (const entity of this.entities) {
       if (!ranges[entity.type] || !sameLevel(entity, player)) continue;
+      if (entity.type === "mouse" && (!player.grounded || !sameLevel(entity, player, 18))) continue;
       if (entity.type === "crate" ? entity.latched : entity.type === "kitten"
         ? entity.active : this.solved.has(control(entity))) continue;
       const gap = distance(entity, player);
@@ -197,17 +222,27 @@ export class Adventure {
   }
 
   activePrompt(player) {
+    const shelter = this.rainShelter;
+    if (shelter && !shelter.active && this.underRainShelter(player)) {
+      return "Под корнями сухо. Подожди, пока ливень стихнет.";
+    }
     const near = this.grab?.entity ?? this.nearby(player);
     if (near) return prompts[near.type];
+    if (shelter && !shelter.active && distance(shelter, player) < 280)
+      return "Пережди ливень под выступом корней.";
     const hazard = this.entities.find((entity) =>
-      ["beam", "train", "cover", "flood"].includes(entity.type)
+      entity !== shelter && ["beam", "train", "cover", "flood"].includes(entity.type)
       && within(entity, player.x, 70) && sameLevel(entity, player, 150));
     if (hazard?.type === "beam") return "Удерживай Ctrl для медленного шага по балке";
     if (hazard?.type === "cover") return "Удерживай S, чтобы пригнуться в укрытии";
     if (hazard?.type === "train" && hazard.active) return "Дождись, пока поезд пройдёт";
     if (hazard?.type === "flood" && hazard.active) return "Пережди прилив на верхнем настиле";
     if (this.stage.exit && !this.isOpen(this.stage.exit.requires)
-      && distance(this.stage.exit, player) < 125) return this.objective;
+      && distance(this.stage.exit, player) < 125) {
+      return this.entities.some((entity) => entity.type === "mouse" && !entity.active
+        && requirements(this.stage.exit.requires).includes(control(entity)))
+        ? "Царапни мышку у заслонки, чтобы открыть проход." : this.objective;
+    }
     return "";
   }
 
@@ -243,10 +278,12 @@ export class Adventure {
     const move = Number(!!input.right) - Number(!!input.left);
     this.interact(player, input, move, dt, result);
     for (const plate of this.plates) this.weigh(plate, player, result);
+    if (this.rainShelter) this.waitForRain(player, dt, result);
     for (const entity of this.entities) {
       switch (entity.type) {
         case "basket":
-        case "boat": this.ride(entity, player); break;
+        case "boat": this.ride(entity, player, result); break;
+        case "mouse": this.moveMouse(entity, dt); break;
         case "guardian": this.wake(entity, result); break;
         case "kitten": this.follow(entity, player, dt, result); break;
         case "crow": this.patrol(entity, player, input, dt, result); break;
@@ -290,6 +327,19 @@ export class Adventure {
     }
     if (!input.action) return;
     if (near?.type === "crate" || near?.type === "rope" || result.interacted) return;
+    if (near?.type === "mouse") {
+      const dir = Math.sign(near.x - player.x) || player.dir || 1;
+      const turning = (player.rig?.direction ?? player.dir) !== dir;
+      near.active = true;
+      near.fleeFrom = near.x;
+      near.timer = turning ? -0.36 : -0.13;
+      result.scratch = { dir, reach: distance(near, player), turning };
+      const flag = control(near);
+      this.activate(flag, "mouse", result);
+      if (requirements(this.stage.exit?.requires).includes(flag) && this.isOpen(this.stage.exit.requires))
+        result.notice = "Мышка юркнула в норку. Проход открыт.";
+      return;
+    }
     if (near?.type === "bell" || near?.type === "lantern") {
       this.activate(control(near), near.type, result);
       if (near.type === "bell") {
@@ -392,7 +442,51 @@ export class Adventure {
     else this.switches.delete(switchId);
   }
 
-  ride(entity, player) {
+  get rainStrength() {
+    const shelter = this.rainShelter;
+    if (!shelter) return 0;
+    return shelter.active ? clamp(1 - shelter.timer, 0, 1) * 0.45 : 1 - shelter.progress * 0.55;
+  }
+
+  underRainShelter(player) {
+    const shelter = this.rainShelter;
+    return shelter && player.grounded && within(shelter, player.x, -9) && sameLevel(shelter, player, 18);
+  }
+
+  waitForRain(player, dt, result) {
+    const shelter = this.rainShelter;
+    if (shelter.active) {
+      shelter.timer = Math.min(1, shelter.timer + dt);
+      return;
+    }
+    shelter.progress = this.underRainShelter(player) ? Math.min(1, shelter.progress + dt / 2.4) : 0;
+    if (shelter.progress < 1) return;
+    shelter.active = true;
+    this.activate(control(shelter), "cover", result);
+    result.sheltered = true;
+    result.notice = this.isOpen(this.stage.exit?.requires)
+      ? "Ливень стих. Проход открыт." : "Ливень стих. Можно выходить.";
+  }
+
+  moveMouse(entity, dt) {
+    if (entity.active) {
+      if (entity.progress === 1) return;
+      entity.timer += dt;
+      entity.progress = clamp(entity.timer / 0.43, 0, 1);
+      entity.dir = Math.sign(entity.burrowX - entity.fleeFrom) || entity.dir;
+      entity.x = lerp(entity.fleeFrom, entity.burrowX, entity.progress * (2 - entity.progress));
+    } else {
+      const x = entity.startX + Math.sin(this.time * 2.6) * (entity.range ?? 12);
+      entity.dir = Math.sign(x - entity.x) || entity.dir;
+      entity.x = x;
+    }
+  }
+
+  carrierFor(player) {
+    if (player.grounded) return this.carriers.find(({ surface }) => surface.id === player.platform);
+  }
+
+  ride(entity, player, result) {
     const { surface } = entity;
     const phase = elapsedIn(this.time, entity.period ?? 7.5, entity.offset ?? 0);
     const portion = (1 - Math.cos(phase * 2 * Math.PI)) / 2;
@@ -409,6 +503,7 @@ export class Adventure {
       (player.platform == null && within(surface, player.x) && sameLevel(surface, player, 2)))) {
       player.x += dx;
       player.y += dy;
+      result.carrier = { id: surface.id, x: dx, y: dy };
     }
     entity.x = x;
     entity.y = y;

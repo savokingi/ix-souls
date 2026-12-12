@@ -5,7 +5,9 @@ export const JUMP_SPEED = 548;
 
 export const WALK_SPEED = 180;
 export const RUN_SPEED = 318;
-const SPRINT_DRAIN = 0.11;
+const SPRINT_BUILDUP = 5;
+const SPRINT_DRAIN_START = 0.036;
+const SPRINT_DRAIN_SUSTAINED = 0.115;
 const RECOVERY_DELAY = 0.85;
 const BODY_HALF_WIDTH = 16;
 const FOOT_REACH = 17;
@@ -28,6 +30,7 @@ export function createPlayer(x = 180, y = 552) {
     driveDir: 0,
     driveRun: false,
     stamina: 1,
+    sprintTime: 0,
     fatigue: 0,
     exhausted: false,
     recovery: 0,
@@ -97,17 +100,23 @@ function accelerate(p, move, run, dt, slow = false) {
 
 function updateStamina(p, input, move, dt, oldX, wasGrounded, result) {
   const speed = dt > 0 ? Math.abs(p.x - oldX) / dt : 0;
-  const sprinting = wasGrounded && !p.ledge && input.run && !input.slow &&
-    !input.down && !p.exhausted && move * p.vx > WALK_SPEED && speed > WALK_SPEED;
-  const spent = (sprinting ? SPRINT_DRAIN * smooth(WALK_SPEED, RUN_SPEED, speed) * dt : 0) +
-    (result.jumped ? 0.045 : 0) + (result.climbed ? 0.025 : 0);
+  const pace = wasGrounded && !p.ledge && input.run && !input.slow &&
+    !input.down && !p.exhausted
+      ? smooth(WALK_SPEED, RUN_SPEED, Math.min(move * p.vx, speed)) : 0;
+  p.sprintTime = Math.min(SPRINT_BUILDUP, p.sprintTime + pace * dt);
+  const exertion = smooth(0, SPRINT_BUILDUP, p.sprintTime);
+  const sprintCost = lerp(SPRINT_DRAIN_START, SPRINT_DRAIN_SUSTAINED, exertion) * pace * dt;
+  const spent = sprintCost + (result.jumped ? 0.045 : 0) + (result.climbed ? 0.025 : 0);
   if (spent > 0) {
     p.stamina = Math.max(0, p.stamina - spent);
     p.recovery = RECOVERY_DELAY;
   } else {
     p.recovery = Math.max(0, p.recovery - dt);
-    if (p.grounded && !p.ledge && p.recovery === 0)
-      p.stamina = Math.min(1, p.stamina + dt * (speed < 12 ? 0.2 : 0.1));
+    if (p.grounded && !p.ledge && p.recovery === 0) {
+      const resting = speed < 12;
+      p.sprintTime = Math.max(0, p.sprintTime - dt * (resting ? 2 : 1));
+      p.stamina = Math.min(1, p.stamina + dt * (resting ? 0.2 : 0.1));
+    }
   }
   if (p.stamina <= 0.01) p.exhausted = true;
   else if (p.stamina >= 0.32) p.exhausted = false;

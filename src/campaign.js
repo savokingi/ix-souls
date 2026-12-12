@@ -1,4 +1,5 @@
-import { expandedEnd, extendStage } from "./campaign-sections.js";
+import { expandedEnd, extendStage } from "./campaign-sections.js?v=0.6.3";
+import { additionalLayouts } from "./campaign-additions.js?v=0.6.4";
 
 // A platform tuple is [left, width, surfaceY, material?, switchId?].
 // Branch tuples use the same coordinates and default to suspended wood.
@@ -11,7 +12,10 @@ const layouts = [
     route: [[0, 460, 550], [555, 330, 511], [992, 178, 476], [1284, 506, 547], [1908, 592, 526]],
     branches: [[342, 160, 462], [685, 130, 427], [1510, 165, 461]],
     memories: [[433, 416, "На антенне дрожит остывшая капля."], [1090, 430, "Труба ещё тёплая после ночи."], [1593, 415, "Кто-то развесил над городом чистое бельё."]],
-    entities: [{ id: "chimneys", type: "cover", x: 1430, y: 547, w: 88, h: 62 }],
+    entities: [
+      { id: "roof-mouse", type: "mouse", x: 260, y: 550, burrowX: 322, range: 14 },
+      { id: "chimneys", type: "cover", x: 1430, y: 547, w: 88, h: 62 },
+    ],
     checkpoints: [[115, 550], [1375, 547]],
   },
   {
@@ -126,6 +130,8 @@ const layouts = [
   },
   {
     title: "Следы под корнями", region: "forest",
+    exitMouse: true,
+    rainShelter: true,
     description: "Тропа раздваивается там, где старые корни вышли на воздух.",
     goal: "Перейди овраг по ветвям или пройди внизу по корням.",
     end: 2570, spawn: [99, 555], exit: [2343, 552],
@@ -300,6 +306,7 @@ const layouts = [
   },
   {
     title: "Спуск к каплям", region: "cave",
+    exitMouse: true,
     description: "С каждым уступом капли в глубине звучат громче.",
     goal: "Спустись по каменным ступеням и переберись через зал с водой.",
     end: 2670, spawn: [100, 464], exit: [2492, 545],
@@ -416,19 +423,25 @@ const layouts = [
 
 const roofMaterials = {
   city: "roof", bridge: "stone", forest: "earth", canal: "stone",
-  garden: "earth", cave: "rock", observatory: "stone", home: "roof",
+  garden: "earth", cave: "rock", observatory: "stone",
+  mills: "earth", lanternworks: "stone", home: "roof",
 };
 
-export const STAGES = Object.freeze(layouts.map((layout, index) => {
+// Stage IDs stay linked to existing adventure saves when entries move on the map.
+const orderedLayouts = layouts.map((layout, id) => ({ layout, id }));
+orderedLayouts.splice(layouts.length - 2, 0,
+  ...additionalLayouts.map((layout, offset) => ({ layout, id: layouts.length + offset })));
+
+export const STAGES = Object.freeze(orderedLayouts.map(({ layout, id }, index) => {
   const { title, description, region, goal } = layout;
-  const end = expandedEnd(index, layout.end, layout.route.at(-1)[1]);
-  return Object.freeze({ id: index, index, title, description, region, goal, end, seed: 8107 + index * 3011 });
+  const end = expandedEnd(id, layout.end, layout.route.at(-1)[1], layout.passages);
+  return Object.freeze({ id, index, title, description, region, goal, end, seed: 8107 + id * 3011 });
 }));
 
 export function createStage(index) {
   const stage = STAGES[index];
   if (!stage || !Number.isInteger(index)) throw new RangeError("Unknown campaign stage");
-  const layout = layouts[index];
+  const { layout } = orderedLayouts[index];
   const [spawnX, spawnY] = layout.spawn;
   const [exitX, exitY, ...requires] = layout.exit;
   const route = layout.route.map(([x, w, y, type = roofMaterials[stage.region], requires], id) => ({
@@ -437,7 +450,7 @@ export function createStage(index) {
   const branches = layout.branches.map(([x, w, y, type = "wood", requires], i) => ({
     id: route.length + i, x, w, y, type, optional: true, oneWay: true, ...(requires && { requires }),
   }));
-  return extendStage({
+  const playable = extendStage({
     ...stage,
     spawn: { x: spawnX, y: spawnY },
     exit: { x: exitX, y: exitY, requires },
@@ -448,5 +461,25 @@ export function createStage(index) {
       : [],
     checkpoints: layout.checkpoints.map(([x, y]) => ({ x, y })),
     entities: layout.entities.map((entity) => ({ ...entity })),
-  }, index, roofMaterials[stage.region]);
+  }, stage.id, roofMaterials[stage.region], layout.passages);
+  if (layout.rainShelter) {
+    const bank = playable.platforms.at(-1);
+    const controls = "rain-shelter";
+    playable.exit.requires.push(controls);
+    playable.entities.push({
+      id: "rain-roots", type: "cover", variant: "rain-shelter", controls,
+      x: bank.x + 32, y: bank.y, w: 105, h: 82,
+    });
+  }
+  if (layout.exitMouse) {
+    const { x, y } = playable.exit;
+    const flag = "mouse-passage";
+    playable.exit.requires.push(flag);
+    playable.entities.push(
+      { id: "door-mouse", type: "mouse", x: x - 84, y, burrowX: x - 56, controls: flag },
+      { id: "mouse-gate", type: "gate", x: x - 41, y, w: 34, h: 150, requires: [...playable.exit.requires] },
+    );
+  }
+  if (layout.rainShelter || layout.exitMouse) playable.entities.sort((a, b) => a.x - b.x);
+  return playable;
 }

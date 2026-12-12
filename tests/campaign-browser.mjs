@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { CAMPAIGN_STORAGE } from "../src/campaign-save.js";
+import { CAMPAIGN_STORAGE, emptyProgress } from "../src/campaign-save.js";
 import { STAGES, createStage } from "../src/campaign.js";
 import { planCampaignRoute } from "./campaign-route-plan.js";
 
@@ -107,7 +107,7 @@ async function play(index) {
     if(fixture)await page.screenshot({path:'docs/campaign-home-entry.png'});
     await frames(750, "ending");
     assert.equal((await state()).mode, "ending");
-    assert.match(await page.locator("#ending-copy").textContent(), /30 из 30/);
+    assert.ok((await page.locator("#ending-copy").textContent()).includes(`${STAGES.length} из ${STAGES.length}`));
     await page.waitForTimeout(800);
     if (fullCampaign && !fixture) await page.screenshot({ path: "docs/campaign-ending.png" });
     return result;
@@ -128,8 +128,8 @@ async function openMenu() {
 
 async function runFixture() {
   const index = Number(fixture) - 1;
-  assert.ok(Number.isInteger(index) && STAGES[index], "IX_CAMPAIGN_FIXTURE_STAGE must be 1–30");
-  const progress = { version: 2, current: index, unlocked: index, levels: {} };
+  assert.ok(Number.isInteger(index) && STAGES[index], `IX_CAMPAIGN_FIXTURE_STAGE must be 1–${STAGES.length}`);
+  const progress = { ...emptyProgress(), current: index, unlocked: index };
   for (let previous = 0; previous < index; previous++) {
     progress.levels[previous] = { completed: true, memories: [], checkpoint: 0 };
   }
@@ -149,10 +149,10 @@ async function runFixture() {
 async function startCampaign() {
   await activate("menu-map");
   assert.equal((await state()).mode, "map");
-  assert.equal(await page.locator(".stage-node").count(), 30);
+  assert.equal(await page.locator(".stage-node").count(), STAGES.length);
   assert.ok(await node(0).isEnabled());
   assert.ok(await node(1).isDisabled());
-  assert.ok(await node(29).isDisabled());
+  assert.ok(await node(STAGES.length - 1).isDisabled());
   assert.equal(await focused(), "close-map");
   await page.keyboard.press("Shift+Tab");
   assert.equal(await page.evaluate(() => document.activeElement.dataset.stage), "0");
@@ -195,7 +195,7 @@ async function finishCampaign() {
   }
   const completed = Object.values((await saved()).levels).filter((level) => level.completed);
   assert.equal(completed.length, STAGES.length);
-  console.log("Full campaign browser QA: all 30 stages earned and completed with keyboard commands, including final homecoming.");
+  console.log(`Full campaign browser QA: all ${STAGES.length} stages earned and completed with keyboard commands, including final homecoming.`);
 }
 
 async function verifySavedProgress(progress) {

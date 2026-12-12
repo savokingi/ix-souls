@@ -51,14 +51,18 @@ try {
       await frames(90);
       const running = await state();
       assert.ok(running.vx > 310);
-      assert.ok(running.stamina < 0.98 && running.stamina > 0.8);
+      assert.ok(running.stamina < 1 && running.stamina > 0.95);
       const meter = page.locator("#stamina");
       assert.equal(await meter.isVisible(), true);
       assert.equal(await meter.getAttribute("aria-valuenow"), String(Math.round(running.stamina * 100)));
       const box = await meter.boundingBox();
-      const objective = await page.locator(legacy ? "#journey" : "#objective").boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
-      assert.ok(box.y > objective.y + objective.height || box.x >= objective.x + objective.width);
+      if (legacy) {
+        const journey = await page.locator("#journey").boundingBox();
+        assert.ok(box.y > journey.y + journey.height || box.x >= journey.x + journey.width);
+      } else {
+        assert.equal(await page.locator("#objective").isVisible(), false);
+      }
 
       if (mobile) {
         await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -67,11 +71,13 @@ try {
         await page.keyboard.up("Shift");
       }
       await frames(25);
+      assert.equal((await state()).stamina, running.stamina, "a brief pause preserves accumulated effort");
       if (mobile) await page.locator("#pause").tap();
       else await page.keyboard.press("Escape");
       await frames(1);
       assert.equal((await state()).mode, "paused");
       assert.equal(await meter.isVisible(), false);
+      if (!legacy) assert.equal(await page.locator("#objective").isVisible(), true);
       const paused = (await state()).stamina;
       await frames(360);
       assert.equal((await state()).stamina, paused, "pausing cannot refill stamina");

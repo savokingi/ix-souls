@@ -393,7 +393,14 @@ export function drawTail(c, { base, c1, c2, tip }) {
   c.fill();
 }
 
-export function drawHead(c, { x, y, angle = 0, turnProfile = 1 }) {
+export function drawHead(c, {
+  x,
+  y,
+  angle = 0,
+  turnProfile = 1,
+  rearEar = 0,
+  frontEar = 0,
+}) {
   const t = turnProfile,
     p = (sx, sy, fx, fy) => point(lerp(fx, sx, t), lerp(fy, sy, t));
   const path = new Path2D();
@@ -418,11 +425,23 @@ export function drawHead(c, { x, y, angle = 0, turnProfile = 1 }) {
   };
   move(-8, 5, -10, 4);
   bez([-12, 1, -13, 0], [-11, -5, -11, -6], [-7, -8, -8, -8]);
-  line(-8, -16, -10, -16);
-  q([-4, -15, -6, -15], [-1, -10, -3, -10]);
+  line(
+    -8 - rearEar * 2.4, -16 + rearEar * 1.6,
+    -10 - rearEar * 2, -16 + rearEar * 1.8,
+  );
+  q(
+    [-4 - rearEar, -15 + rearEar, -6 - rearEar, -15 + rearEar],
+    [-1, -10, -3, -10],
+  );
   q([2, -11, 0, -12], [5, -9, 4, -10]);
-  line(9, -15, 10, -16);
-  q([10, -10, 11, -10], [8.5, -6, 9, -6]);
+  line(
+    9 + frontEar * 2.8, -15 + frontEar * 1.8,
+    10 + frontEar * 2.3, -16 + frontEar * 2.1,
+  );
+  q(
+    [10 + frontEar, -10 + frontEar, 11 + frontEar, -10 + frontEar],
+    [8.5, -6, 9, -6],
+  );
   q([10, -3, 13, 0], [11, -1, 11, 3]);
   line(14, 1, 10, 4);
   q([14, 3, 8, 8], [11, 3.8, 4, 8]);
