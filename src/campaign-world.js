@@ -1,11 +1,11 @@
-import {WorldRenderer} from './world.js?v=0.6.9';
+import {WorldRenderer} from './world.js?v=0.7.0';
 import {random,mixColor,smooth} from './math.js';
 import {drawForestLayer, drawSky, forestClearing} from './campaign-scenery.js?v=0.6.9';
-import {locationPalette} from './scenery-palette.js?v=0.6.3';
-import {drawAddedLocationLayer} from './campaign-additions-art.js';
+import {locationPalette} from './scenery-palette.js?v=0.7.0';
+import {drawAddedLocationLayer} from './campaign-additions-art.js?v=0.7.0';
 
-const LOOK_TARGETS=new Set(['bell','lantern','guardian','kitten','basket','boat','mouse']);
-const ADDED_REGIONS=new Set(['mills','lanternworks']);
+const LOOK_TARGETS=new Set(['bell','lantern','guardian','kitten','basket','boat','mouse','valve','chime']);
+const ADDED_REGIONS=new Set(['mills','lanternworks','saltworks','belfry']);
 
 export class CampaignRenderer extends WorldRenderer{
   attention(state) {

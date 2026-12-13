@@ -3,7 +3,16 @@ const MAX_VOICES = 24;
 const AMBIENCE = {
   roofs: { wind: 0.028, filter: 340, notes: [146.83, 220, 293.66] },
   forest: { wind: 0.046, filter: 470, notes: [130.81, 196, 261.63] },
+  saltworks: { wind: 0.042, filter: 410, notes: [110, 164.81, 220] },
+  belfry: { wind: 0.022, filter: 290, notes: [130.81, 155.56, 196] },
 };
+const MEOWS = [
+  { until: 140, duration: 0.18, pitch: 445, peak: 618, end: 365, attack: 0.023, formant: 1100 },
+  { until: 330, duration: 0.30, pitch: 365, peak: 524, end: 258, attack: 0.044, formant: 940 },
+  { until: 600, duration: 0.46, pitch: 305, peak: 490, end: 275, attack: 0.061, formant: 1010 },
+  { until: 950, duration: 0.64, pitch: 380, peak: 580, end: 230, attack: 0.085, formant: 1050 },
+  { until: Infinity, duration: 0.91, pitch: 265, peak: 455, end: 175, attack: 0.11, formant: 870 },
+];
 
 function clamp(value, minimum, maximum, fallback = minimum) {
   return Number.isFinite(value)
@@ -22,6 +31,8 @@ export class AudioEngine {
     this.ambientDelay = 4;
     this.stepDelay = 0;
     this.stepSide = false;
+    this.meowSources = new Set();
+    this.meowStartedAt = 0;
   }
 
   async unlock() {
@@ -110,10 +121,8 @@ export class AudioEngine {
   update(dt, { biome, speed, grounded,footfalls, rain = 0 } = {}) {
     if (!this.audible) return;
     const elapsed = clamp(dt, 0, 0.12);
-    const name =
-      typeof biome === "string" && /forest|wood|grove/i.test(biome)
-        ? "forest"
-        : "roofs";
+    const name = Object.hasOwn(AMBIENCE, biome) ? biome
+      : typeof biome === "string" && /forest|wood|grove/i.test(biome) ? "forest" : "roofs";
     const scene = AMBIENCE[name];
     const rainLevel = Math.round(clamp(rain, 0, 1) * 12) / 12;
     if (this.biome !== name || this.rainLevel !== rainLevel) {
@@ -178,6 +187,13 @@ export class AudioEngine {
     this.tone(440, 0.34, 0.088, { attack: 0.045, delay: 0.08 });
   }
 
+  bellNote(note) {
+    const pitch = [261.63, 329.63, 392][note - 1];
+    this.tone(pitch, 1.1, 0.2, { attack: 0.012 });
+    this.tone(pitch * 2.01, 0.53, 0.1);
+    this.tone(pitch * 3.06, 0.27, 0.055);
+  }
+
   scratch() {
     this.noise(0.078, 0.079, 1840);
     this.tone(910, 0.08, 0.043, { end: 610, delay: 0.12 });
@@ -191,15 +207,36 @@ export class AudioEngine {
     this.chime([220, 329.63, 392, 523.25, 659.25], 0.125, 0.85);
   }
 
-  meow() {
-    this.tone(405, 0.29, 0.15, {
+  startMeow(source, timeStamp) {
+    if (this.meowSources.has(source)) return false;
+    this.meowSources.add(source);
+    if (this.meowSources.size > 1) return false;
+    this.meowStartedAt = timeStamp;
+    void this.unlock();
+    return true;
+  }
+
+  async endMeow(source, timeStamp, cancelled = false) {
+    if (!this.meowSources.delete(source) || this.meowSources.size || cancelled || this.muted) return;
+    const heldMs = Math.max(0, timeStamp - this.meowStartedAt);
+    if (this.audible || await this.unlock()) this.meow(heldMs);
+  }
+
+  cancelMeow() {
+    this.meowSources.clear();
+  }
+
+  meow(heldMs) {
+    const { pitch, duration, peak, end, attack, formant } =
+      MEOWS.find(({ until }) => heldMs < until) ?? MEOWS.at(-1);
+    this.tone(pitch, duration, 0.185, {
       type: "triangle",
-      peak: 518,
-      end: 262,
-      attack: 0.045,
-      formant: 920,
+      peak, end, attack, formant,
     });
-    this.noise(0.18, 0.043, 740);
+    this.tone(pitch * 2, duration * 0.88, 0.036, {
+      peak: peak * 2, end: end * 2, attack: attack * 1.4,
+    });
+    this.noise(duration * 0.57, 0.031, formant * 0.75);
   }
 
   chime(notes, interval, duration) {
@@ -240,7 +277,9 @@ export class AudioEngine {
     if (formant) {
       filter = context.createBiquadFilter();
       filter.type = "peaking";
-      filter.frequency.value = formant;
+      filter.frequency.setValueAtTime(formant * 0.58, start);
+      filter.frequency.exponentialRampToValueAtTime(formant, start + duration * 0.32);
+      filter.frequency.exponentialRampToValueAtTime(formant * 0.62, start + duration * 0.9);
       filter.gain.value = 9;
     }
     this.playVoice(source, filter, start, duration, volume, attack);

@@ -2,7 +2,10 @@ import { clamp, damp, lerp } from "./math.js";
 
 const ranges = {
   crate: 75, rope: 75, kitten: 125, bell: 74, lantern: 74, mouse: 54,
+  valve: 72, chime: 72,
 };
+const valveTurnTime = 0.75;
+const chimeRingTime = 0.45;
 const prompts = {
   crate: "Удерживай E и нажми влево или вправо, чтобы двигать ящик",
   rope: "Удерживай E и тяни верёвку от стойки",
@@ -10,6 +13,7 @@ const prompts = {
   bell: "Нажми E, чтобы позвонить",
   lantern: "Нажми E, чтобы зажечь фонарь",
   mouse: "Нажми E, чтобы царапнуть мышку",
+  valve: "Удерживай E, чтобы открыть водосброс",
 };
 const notices = {
   rope: "Натянутый трос опустил переход.",
@@ -19,6 +23,8 @@ const notices = {
   lantern: "Фонарь загорелся.",
   guardian: "Хранитель открыл лунную тропу.",
   mouse: "Мышка юркнула в норку.",
+  valve: "Водосброс открыт. Вода уходит.",
+  melody: "Мелодия прозвучала. Проход открыт.",
 };
 const initialStats = { meows: 0, resets: 0, distractions: 0, puzzles: 0 };
 const distance = (entity, player) => Math.abs(entity.x - player.x);
@@ -32,6 +38,8 @@ const elapsedIn = (time, period, offset = 0) =>
 const atCheckpoint = (point, player) =>
   distance(point, player) < 33 && sameLevel(point, player, 18);
 const requirements = (value) => Array.isArray(value) ? value : value ? [value] : [];
+const reachable = (entity, player) => player.grounded && sameLevel(entity, player, 18);
+const drainedWaterY = (entity) => entity.y + (entity.h ?? 126) + 52;
 
 function makeEntity(source) {
   return {
@@ -55,6 +63,9 @@ export class Adventure {
     this.covers = this.entities.filter(({ type }) => type === "cover");
     this.rainShelter = this.covers.find(({ variant }) => variant === "rain-shelter");
     this.plates = this.entities.filter(({ type }) => type === "plate");
+    this.melodies = new Map(this.entities
+      .filter(({ type }) => type === "melody")
+      .map((entity) => [entity.id, entity]));
     this.carriers = this.entities.filter(({ type }) => type === "basket" || type === "boat");
     this.checkpoints = stage.checkpoints?.length ? stage.checkpoints : [stage.spawn];
     this.checkpointIndex = Number.isSafeInteger(saved?.checkpoint)
@@ -63,7 +74,7 @@ export class Adventure {
     this.checkpoint = this.checkpoints[this.checkpointIndex];
     const allowed = new Set(this.entities
       .filter((entity) => entity === this.rainShelter
-        || ["plate", "rope", "guardian", "bell", "lantern", "kitten", "mouse"].includes(entity.type))
+        || ["plate", "rope", "guardian", "bell", "lantern", "kitten", "mouse", "valve", "melody"].includes(entity.type))
       .map((entity) => entity.type === "kitten" ? entity.id : control(entity)));
     this.solved = new Set(saved?.stage === stage.id && Array.isArray(saved.switches)
       ? saved.switches.filter((value) => allowed.has(value)) : []);
@@ -80,6 +91,7 @@ export class Adventure {
     this.time = 0;
     this.meow = null;
     this.tug = 0;
+    this.turningValve = null;
     this.completed = false;
     this.stats = { ...initialStats };
     for (const key of Object.keys(initialStats)) {
@@ -98,6 +110,18 @@ export class Adventure {
       stage.platforms.push(entity.surface);
     }
     for (const entity of this.entities) {
+      if (entity.type === "valve" || entity.type === "melody") {
+        entity.active = this.solved.has(control(entity));
+        if (entity.active) entity.progress = entity.sequence?.length ?? 1;
+      }
+      if (entity.type === "chime") {
+        entity.rungAt = null;
+        this.updateChime(entity);
+      }
+      if (entity.type === "flood" && entity.drain && this.isOpen(entity.drain)) {
+        entity.drained = true;
+        entity.waterY = drainedWaterY(entity);
+      }
       if (entity.type === "mouse") {
         entity.active = this.solved.has(control(entity));
         entity.progress = Number(entity.active);
@@ -170,6 +194,7 @@ export class Adventure {
 
   reset() {
     this.grab = null;
+    this.turningValve = null;
     this.meow = null;
     this.tug = 0;
     this.stats.resets++;
@@ -177,6 +202,12 @@ export class Adventure {
       entity.alert = 0;
       entity.timer = 0;
       entity.progress = 0;
+      if ((entity.type === "valve" || entity.type === "melody") && entity.active)
+        entity.progress = entity.sequence?.length ?? 1;
+      if (entity.type === "chime") {
+        entity.rungAt = null;
+        this.updateChime(entity);
+      }
       if (entity === this.rainShelter && entity.active) {
         entity.progress = 1;
         entity.timer = 1;
@@ -209,7 +240,11 @@ export class Adventure {
     let best = Infinity;
     for (const entity of this.entities) {
       if (!ranges[entity.type] || !sameLevel(entity, player)) continue;
-      if (entity.type === "mouse" && (!player.grounded || !sameLevel(entity, player, 18))) continue;
+      if (["mouse", "valve", "chime"].includes(entity.type) && !reachable(entity, player)) continue;
+      if (entity.type === "chime") {
+        const melody = this.melodies.get(entity.puzzle);
+        if (!melody?.sequence?.length || this.solved.has(control(melody))) continue;
+      }
       if (entity.type === "crate" ? entity.latched : entity.type === "kitten"
         ? entity.active : this.solved.has(control(entity))) continue;
       const gap = distance(entity, player);
@@ -227,7 +262,13 @@ export class Adventure {
       return "Под корнями сухо. Подожди, пока ливень стихнет.";
     }
     const near = this.grab?.entity ?? this.nearby(player);
+    if (near?.type === "chime") return `Нажми E, чтобы ударить в колокол ${near.note}`;
     if (near) return prompts[near.type];
+    for (const melody of this.melodies.values()) {
+      if (!melody.active && reachable(melody, player) && distance(melody, player) <= 95) {
+        return `Сыграй по порядку ${melody.sequence.join(" → ")}`;
+      }
+    }
     if (shelter && !shelter.active && distance(shelter, player) < 280)
       return "Пережди ливень под выступом корней.";
     const hazard = this.entities.find((entity) =>
@@ -265,8 +306,9 @@ export class Adventure {
       completed: this.completed,
       objective: this.objective,
       time: this.time,
-      entities: this.entities.map(({ id, type, x, y, w, active, progress, alert, waiting, phase }) =>
-        ({ id, type, x, y, w, active, progress, alert, waiting, phase })),
+      entities: this.entities.map(({
+        id, type, x, y, w, active, progress, alert, waiting, phase, rungAt, drained, waterY,
+      }) => ({ id, type, x, y, w, active, progress, alert, waiting, phase, rungAt, drained, waterY })),
     };
   }
 
@@ -284,6 +326,7 @@ export class Adventure {
         case "basket":
         case "boat": this.ride(entity, player, result); break;
         case "mouse": this.moveMouse(entity, dt); break;
+        case "chime": this.updateChime(entity); break;
         case "guardian": this.wake(entity, result); break;
         case "kitten": this.follow(entity, player, dt, result); break;
         case "crow": this.patrol(entity, player, input, dt, result); break;
@@ -321,12 +364,27 @@ export class Adventure {
     }
     if (this.grab?.entity.type === "crate" && move) this.push(player, move, dt);
     if (this.grab?.entity.type === "rope") this.pull(player, move, dt, result);
+    const valve = !this.grab && input.interact && near?.type === "valve" ? near : null;
+    if (this.turningValve && this.turningValve !== valve && !this.turningValve.active)
+      this.turningValve.progress = 0;
+    this.turningValve = valve;
+    if (valve) {
+      valve.progress = Math.min(1, valve.progress + dt / valveTurnTime);
+      if (valve.progress >= 1) {
+        valve.active = true;
+        this.activate(control(valve), "valve", result);
+      }
+    }
     for (const entity of this.entities) {
       if (entity.type === "rope" && entity !== this.grab?.entity && !this.solved.has(control(entity)))
         entity.progress = Math.max(0, entity.progress - dt * 0.8);
     }
     if (!input.action) return;
-    if (near?.type === "crate" || near?.type === "rope" || result.interacted) return;
+    if (near?.type === "crate" || near?.type === "rope" || near?.type === "valve" || result.interacted) return;
+    if (near?.type === "chime") {
+      this.ringChime(near, result);
+      return;
+    }
     if (near?.type === "mouse") {
       const dir = Math.sign(near.x - player.x) || player.dir || 1;
       const turning = (player.rig?.direction ?? player.dir) !== dir;
@@ -359,6 +417,29 @@ export class Adventure {
       kitten.active = true;
       result.interacted = true;
       result.notice = notices.kitten;
+    }
+  }
+
+  updateChime(chime) {
+    const melody = this.melodies.get(chime.puzzle);
+    chime.active = Boolean(melody && this.solved.has(control(melody)))
+      || (chime.rungAt !== null && this.time - chime.rungAt < chimeRingTime);
+  }
+
+  ringChime(chime, result) {
+    const melody = this.melodies.get(chime.puzzle);
+    const { sequence, progress } = melody;
+    result.chime = chime.note;
+    chime.rungAt = this.time;
+    const correct = chime.note === sequence[progress];
+    melody.progress = correct ? progress + 1 : Number(chime.note === sequence[0]);
+    if (melody.progress === sequence.length) {
+      melody.active = true;
+      this.activate(control(melody), "melody", result);
+    } else {
+      result.notice = correct
+        ? `Верно. Звон ${melody.progress} из ${sequence.length}.`
+        : melody.progress ? "Слышен первый звон. Продолжай мелодию." : "Попробуй сыграть сначала.";
     }
   }
 
@@ -561,6 +642,16 @@ export class Adventure {
 
   timedHazard(entity, player, input, dt, result) {
     const train = entity.type === "train";
+    if (!train && entity.drain && this.isOpen(entity.drain)) {
+      const bottom = drainedWaterY(entity);
+      entity.waterY = damp(entity.waterY ?? bottom, bottom, 1.8, dt);
+      entity.drained = true;
+      entity.active = false;
+      entity.warning = false;
+      entity.alert = 0;
+      return;
+    }
+    if (!train && entity.drain) entity.drained = false;
     const period = entity.period ?? (train ? 8.6 : 8);
     const phase = elapsedIn(this.time, period, entity.offset ?? 0);
     entity.phase = phase;

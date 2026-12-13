@@ -9,8 +9,8 @@ import {
   WAKE_DURATION,
   HOME_DURATION,
 } from "./cinematics.js";
-import { WorldRenderer } from "./world.js?v=0.6.9";
-import { AudioEngine } from "./audio.js?v=0.6.4";
+import { WorldRenderer } from "./world.js?v=0.7.0";
+import { AudioEngine } from "./audio.js?v=0.7.1";
 import { FRAME_STEP, CanvasResolution, captureScene, presentScene, followCamera, snapCamera, respawnShade } from "./presentation.js?v=0.6.9";
 
 const $ = (id) => document.getElementById(id);
@@ -131,6 +131,7 @@ window.addEventListener("resize", resize);
 resize();
 
 function clearInput() {
+  audio.cancelMeow();
   for (const k of Object.keys(input)) input[k] = false;
   heldKeys?.clear();
   touchPointers.clear();
@@ -308,10 +309,8 @@ function finish() {
 }
 function interact() {
   const p = state.player;
-  audio.unlock();
   p.action = 0.7;
   if (!currentInteract) {
-    audio.meow();
     burst(p.x + p.dir * 30, p.y - 40, "#dbe6f8", 4);
     return;
   }
@@ -331,7 +330,6 @@ function interact() {
   if (!state.switches.has(o.id)) {
     state.switches.add(o.id);
     audio.interact();
-    audio.meow();
     notice(o.done, 4);
     burst(o.x, o.y - 65, "#efdc9e", 26);
     save();
@@ -429,10 +427,11 @@ window.addEventListener("keydown", (e) => {
     if (k === "down" && !e.repeat) input.dropPressed = true;
     input[k] = true;
   }
-  if (e.code === "KeyE" && !e.repeat) interactPressed = true;
+  if (e.code === "KeyE" && !e.repeat && audio.startMeow(e.code, e.timeStamp)) interactPressed = true;
 });
 window.addEventListener("keyup", (e) => {
   heldKeys.delete(e.code);
+  if (e.code === "KeyE") void audio.endMeow(e.code, e.timeStamp);
   if (keymap[e.code]) {
     const k = keymap[e.code];
     input[k] = [...heldKeys].some((code) => keymap[code] === k) || [...touchPointers.values()].includes(k);
@@ -446,8 +445,9 @@ for (const button of document.querySelectorAll("[data-control]")) {
     button.setPointerCapture(e.pointerId);
     touchPointers.set(e.pointerId, control);
     button.classList.add("active");
-    if (control === "interact") interactPressed = true;
-    else {
+    if (control === "interact") {
+      if (audio.startMeow(e.pointerId, e.timeStamp)) interactPressed = true;
+    } else {
       input[control] = true;
       if (control === "jump") input.jumpPressed = true;
       if (control === "down") input.dropPressed = true;
@@ -458,6 +458,7 @@ for (const button of document.querySelectorAll("[data-control]")) {
     button.addEventListener(name, (e) => {
       e.preventDefault();
       touchPointers.delete(e.pointerId);
+      if (control === "interact") void audio.endMeow(e.pointerId, e.timeStamp, name !== "pointerup");
       const touched = [...touchPointers.values()].includes(control);
       if (!touched) button.classList.remove("active");
       if (!touched && (control === "left" || control === "right")) state.player.touchRunTime = 0;

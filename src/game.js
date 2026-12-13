@@ -1,15 +1,15 @@
 import './campaign-shell.js?v=0.6.7';
 import {clamp,damp,lerp,random,smooth} from './math.js';
-import {STAGES,createStage} from './campaign.js?v=0.6.4';
-import {Adventure} from './adventure.js?v=0.6.4';
-import {drawAdventure,drawAdventureBackground} from './adventure-art.js?v=0.6.8';
-import {CampaignRenderer} from './campaign-world.js?v=0.6.9';
+import {STAGES,createStage} from './campaign.js?v=0.7.0';
+import {Adventure} from './adventure.js?v=0.7.0';
+import {drawAdventure,drawAdventureBackground} from './adventure-art.js?v=0.7.0';
+import {CampaignRenderer} from './campaign-world.js?v=0.7.0';
 import {createPlayer,stepPlayer} from './physics.js?v=0.6.7';
 import {updateStaminaMeter} from './stamina.js';
 import {drawCat,updateCatRig} from './cat.js?v=0.6.8';
-import {AudioEngine} from './audio.js?v=0.6.4';
+import {AudioEngine} from './audio.js?v=0.7.1';
 import {wakePose,homePose,WAKE_DURATION,HOME_DURATION} from './cinematics.js';
-import {emptyProgress,readProgress,writeProgress,CAMPAIGN_STORAGE} from './campaign-save.js?v=0.6.4';
+import {emptyProgress,readProgress,writeProgress,CAMPAIGN_STORAGE} from './campaign-save.js?v=0.7.0';
 import {FRAME_STEP,CanvasResolution,captureScene,presentScene,followCamera,snapCamera,respawnShade} from './presentation.js?v=0.6.9';
 
 const $=id=>document.getElementById(id),canvas=$('scene'),ctx=canvas.getContext('2d',{alpha:false});
@@ -58,6 +58,7 @@ function resize(){
 }
 window.addEventListener('resize',resize);resize();
 function clearInput(){
+  audio.cancelMeow();
   heldKeys.clear();pointers.clear();for(const key of Object.keys(input))input[key]=false;
   state.player.touchRunTime=0;
   for(const button of document.querySelectorAll('[data-control]')){button.classList.remove('active');if(button.dataset.control==='slow')button.setAttribute('aria-pressed','false');}
@@ -81,7 +82,8 @@ function hud(){
   const pending=stage.exit.requires.filter(flag=>!adventure.isOpen(flag));
   let needed=adventure.entities.find(entity=>pending.includes(entity.controls??entity.id)||pending.includes(entity.requires));
   if(needed?.type==='guardian'&&!adventure.isOpen(needed.requires))needed=adventure.entities.find(entity=>entity.controls===needed.requires)||needed;
-  const goals={rope:'Натяни трос, чтобы открыть следующий переход.',bell:'Позвони в колокол и открой дальний переход.',lantern:'Зажги фонарь, чтобы хранитель открыл тропу.',guardian:'Подойди к хранителю у зажжённого фонаря.',kitten:needed?.active?'Проводи котёнка до выхода. Он ждёт у закрытых переходов.':'Найди котёнка и позови его кнопкой действия.',mouse:'Царапни мышку у заслонки.',cover:'Пережди ливень под корнями.'};
+  const goals={rope:'Натяни трос, чтобы открыть следующий переход.',bell:'Позвони в колокол и открой дальний переход.',lantern:'Зажги фонарь, чтобы хранитель открыл тропу.',guardian:'Подойди к хранителю у зажжённого фонаря.',kitten:needed?.active?'Проводи котёнка до выхода. Он ждёт у закрытых переходов.':'Найди котёнка и позови его кнопкой действия.',mouse:'Царапни мышку у заслонки.',cover:'Пережди ливень под корнями.',
+    valve:'Удерживай действие у вентиля, чтобы спустить воду.',melody:'Сыграй на колоколах мелодию с таблички.'};
   const extended=stage.checkpoints.some(cp=>cp.x>3000&&state.player.x>=cp.x);
   const objective=needed&&extended?goals[needed.type]||stage.goal:extended?'Продолжай путь к дальнему фонарю. Верхние тропы скрывают воспоминания.':adventure.objective||stage.goal;
   $('objective-text').textContent=objective;
@@ -189,7 +191,7 @@ function finish(){
   $('again').textContent='Вернуться к карте';$('again').focus();
 }
 const regionNames={city:'Городские крыши',bridge:'Арки и мосты',forest:'Лесные хранители',canal:'Река и отражения',garden:'Забытые сады',cave:'Подземный свет',observatory:'Ближе к звёздам',
-  mills:'Ветряные мельницы',lanternworks:'Фонарная мастерская',home:'Дорога домой'};
+  mills:'Ветряные мельницы',lanternworks:'Фонарная мастерская',saltworks:'Соляные отстойники',belfry:'Колокольни',home:'Дорога домой'};
 function buildMap(){
   const groups=$('map-stages');groups.replaceChildren();
   let section, lastRegion;
@@ -275,19 +277,27 @@ window.addEventListener('keydown',e=>{
   if(state.mode!=='playing')return;
   const control=keymap[e.code];if(!control)return;e.preventDefault();heldKeys.add(e.code);
   if(control==='jump'&&!input.jump&&!e.repeat)input.jumpPressed=true;
-  if(control==='interact'&&!input.interact&&!e.repeat)input.action=true;
+  if(control==='interact'&&!e.repeat&&audio.startMeow(e.code,e.timeStamp))input.action=true;
   input[control]=true;
 });
-window.addEventListener('keyup',e=>{heldKeys.delete(e.code);const control=keymap[e.code];if(control)input[control]=[...heldKeys].some(k=>keymap[k]===control)||[...pointers.values()].includes(control);});
+window.addEventListener('keyup',e=>{
+  heldKeys.delete(e.code);const control=keymap[e.code];
+  if(control==='interact')void audio.endMeow(e.code,e.timeStamp);
+  if(control)input[control]=[...heldKeys].some(k=>keymap[k]===control)||[...pointers.values()].includes(control);
+});
 for(const button of document.querySelectorAll('[data-control]')){
   const control=button.dataset.control;
   button.addEventListener('pointerdown',e=>{
     if(state.mode!=='playing')return;e.preventDefault();audio.unlock();button.setPointerCapture(e.pointerId);
     if(control==='slow'){input.slow=!input.slow;button.classList.toggle('active',input.slow);button.setAttribute('aria-pressed',String(input.slow));return;}
-    pointers.set(e.pointerId,control);button.classList.add('active');if(control==='jump')input.jumpPressed=true;if(control==='interact')input.action=true;input[control]=true;
+    pointers.set(e.pointerId,control);button.classList.add('active');
+    if(control==='jump')input.jumpPressed=true;
+    if(control==='interact'&&audio.startMeow(e.pointerId,e.timeStamp))input.action=true;
+    input[control]=true;
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(name,e=>{
     if(control==='slow')return;pointers.delete(e.pointerId);
+    if(control==='interact')void audio.endMeow(e.pointerId,e.timeStamp,name!=='pointerup');
     if((control==='left'||control==='right')&&![...pointers.values()].includes(control))state.player.touchRunTime=0;
     input[control]=[...pointers.values()].includes(control)||[...heldKeys].some(k=>keymap[k]===control);if(!input[control])button.classList.remove('active');
   });
@@ -332,13 +342,14 @@ function update(dt){
     const events=adventure.update(p,controls,dt);
     p.tug=adventure.tug||(adventure.grab?.entity?.type==='crate' ? .4 : 0);
     if(events.notice)notice(events.notice);
-    if(events.meowed){audio.meow();p.action=.7;burst(p.x+p.dir*26,p.y-40,'#bcd3ec',4);}
+    if(events.meowed){p.action=.7;burst(p.x+p.dir*26,p.y-40,'#bcd3ec',4);}
+    if(events.chime){audio.bellNote(events.chime);p.action=.48;}
     if(events.interacted){
       if(events.scratch){
         p.vx=0;p.dir=events.scratch.dir;
         state.swipeTime=events.scratch.turning ? .52 : .32;
         audio.scratch();
-      }else if(!events.sheltered){
+      }else if(!events.sheltered&&!events.chime){
         audio.interact();burst(p.x+p.dir*34,p.y-25);
       }
       saveTimer=2;
@@ -382,7 +393,7 @@ function update(dt){
   const shelter=adventure.rainShelter;
   const rain=shelter ? adventure.rainStrength*smooth(480,130,Math.abs(shelter.x-p.x))
     *(adventure.underRainShelter(p) ? .36 : 1) : 0;
-  audio.update(dt,{footfalls:p.rig?.touchdowns||[],biome:['forest','garden','mills'].includes(stage.region)?'forest':'roofs',speed:p.vx,grounded:p.grounded,rain});
+  audio.update(dt,{footfalls:p.rig?.touchdowns||[],biome:['garden','mills'].includes(stage.region)?'forest':stage.region,speed:p.vx,grounded:p.grounded,rain});
   saveTimer+=dt;if(saveTimer>=2){saveTimer=0;safeSave();}
 }
 function updateHints(p){
@@ -401,7 +412,7 @@ function render(view,state){
   ctx.setTransform(canvas.width/view.w,0,0,canvas.height/view.h,0,0);ctx.save();
   if(view.zoom!==1){const anchorX=view.w*.67;ctx.translate(anchorX,552);ctx.scale(view.zoom,view.zoom);ctx.translate(-anchorX,-552);}
   world.draw(ctx,view,state);
-  if(!state.menu){drawAdventureBackground(ctx,view,state,world.p,world.reduced);drawAdventure(ctx,view,state,world.p);}
+  if(!state.menu){drawAdventureBackground(ctx,view,state,world.p,world.reduced);drawAdventure(ctx,view,state,world.p,world.reduced);}
   world.foreground(ctx,view,state);
   ctx.save();ctx.translate(-view.camera.x,-view.camera.y);
   if(state.homeDepth>0){const home=stage.exit,fromRight=state.cinemaStartX>home.x,left=view.camera.x-500;ctx.beginPath();ctx.rect(fromRight?home.x-24:left,view.camera.y-500,fromRight?view.camera.x+view.w+500-(home.x-24):home.x+24-left,view.h+1000);ctx.clip();ctx.translate(state.player.x,state.player.y);ctx.scale(1-state.homeDepth*.72,1-state.homeDepth*.08);ctx.translate(-state.player.x,-state.player.y);}

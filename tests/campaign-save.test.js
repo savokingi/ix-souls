@@ -54,6 +54,21 @@ test('corrupt, old and unavailable campaign storage recover with a playable firs
   assert.equal(writeProgress({setItem(){throw Error('quota');}},emptyProgress()),false);
 });
 
+test('the first expansion and both home stages keep their saves when new locations are inserted',()=>{
+  const record=stage=>({completed:true,memories:[2],checkpoint:3,bestTime:72,adventure:{stage,switches:['saved']}});
+  const saved=readProgress(storageFor({version:2,routeRevision:ROUTE_REVISION,orderRevision:1,
+    current:31,unlocked:33,levels:{28:record(30),31:record(33),32:record(28),33:record(29)}}));
+  assert.equal(STAGES[saved.current].id,33);
+  assert.equal(STAGES[saved.unlocked].id,29);
+  for(const id of [30,33,28,29]){
+    const level=saved.levels[STAGES.find(stage=>stage.id===id).index];
+    assert.deepEqual(level,record(id));
+  }
+  assert.equal(saved.levels[32],undefined);
+  assert.equal(saved.levels[33],undefined);
+  assert.deepEqual(readProgress(storageFor(saved)),saved);
+});
+
 test('campaign save round trip preserves per-stage progress and rejects oversized runtime data',()=>{
   const progress=emptyProgress();progress.current=3;progress.unlocked=4;
   progress.levels[2]={completed:true,memories:[0,2],checkpoint:1,bestTime:72.4,adventure:null};

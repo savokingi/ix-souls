@@ -295,6 +295,23 @@ export function planCampaignRoute(index) {
         }
         return false;
       }), `operate ${id} from ${describe(state)}`);
+    } else if (type === "valve") {
+      travelTo({ x: x - 22, y }, id);
+      assert.ok(trial(state, (draft, commands) => {
+        for (let frame = 0; frame < 1 / FRAME; frame++) {
+          if (draft.adventure.solved.has(entity.controls)) return true;
+          if (!control(draft, { interact: true }, commands)) return false;
+        }
+        return false;
+      }), `turn ${id} from ${describe(state)}`);
+    } else if (type === "melody") {
+      for (const note of entity.sequence) {
+        const bell = stage.entities.find((item) => item.puzzle === id && item.note === note);
+        travelTo({ x: bell.x - 19, y: bell.y }, bell.id);
+        assert.ok(trial(state, (draft, commands) => control(draft, { action: true }, commands)),
+          `ring ${bell.id} from ${describe(state)}`);
+      }
+      assert.ok(state.adventure.solved.has(entity.controls), `play ${id}`);
     } else if (entity.variant === "rain-shelter") {
       travelTo({ x: x + entity.w / 2, y }, id);
       assert.ok(trial(state, (draft, commands) =>

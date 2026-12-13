@@ -1,5 +1,5 @@
-import { expandedEnd, extendStage } from "./campaign-sections.js?v=0.6.3";
-import { additionalLayouts } from "./campaign-additions.js?v=0.6.4";
+import { expandedEnd, extendStage } from "./campaign-sections.js?v=0.7.0";
+import { additionalLayouts } from "./campaign-additions.js?v=0.7.0";
 
 // A platform tuple is [left, width, surfaceY, material?, switchId?].
 // Branch tuples use the same coordinates and default to suspended wood.
@@ -424,7 +424,7 @@ const layouts = [
 const roofMaterials = {
   city: "roof", bridge: "stone", forest: "earth", canal: "stone",
   garden: "earth", cave: "rock", observatory: "stone",
-  mills: "earth", lanternworks: "stone", home: "roof",
+  mills: "earth", lanternworks: "stone", saltworks: "stone", belfry: "stone", home: "roof",
 };
 
 // Stage IDs stay linked to existing adventure saves when entries move on the map.
@@ -460,7 +460,9 @@ export function createStage(index) {
       ? [{ id: "home", x: exitX, y: exitY, label: "Вернуться домой", kind: "home" }]
       : [],
     checkpoints: layout.checkpoints.map(([x, y]) => ({ x, y })),
-    entities: layout.entities.map((entity) => ({ ...entity })),
+    entities: layout.entities.map((entity) => ({
+      ...entity, ...(entity.sequence && { sequence: [...entity.sequence] }),
+    })),
   }, stage.id, roofMaterials[stage.region], layout.passages);
   if (layout.rainShelter) {
     const bank = playable.platforms.at(-1);

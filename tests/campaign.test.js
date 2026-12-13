@@ -63,10 +63,10 @@ function explore(stage, switches = new Set()) {
   return visited;
 }
 
-test("campaign exposes 34 separate authored stages and fresh playable data", () => {
-  assert.equal(STAGES.length, 34);
+test("campaign exposes 38 separate authored stages and fresh playable data", () => {
+  assert.equal(STAGES.length, 38);
   assert.deepEqual([...new Set(STAGES.map(({ region }) => region))],
-    ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "mills", "lanternworks", "home"]);
+    ["city", "bridge", "forest", "canal", "garden", "cave", "observatory", "mills", "lanternworks", "saltworks", "belfry", "home"]);
   for (const key of ["id", "title", "description", "goal", "seed"]) {
     assert.ok(unique(STAGES.map((stage) => stage[key])), key);
   }
@@ -99,7 +99,8 @@ test("campaign exposes 34 separate authored stages and fresh playable data", () 
 
 test("campaign geometry and entity references are valid", () => {
   const knownTypes = new Set(["crate", "plate", "rope", "basket", "boat", "crow", "cover",
-    "wind", "train", "flood", "kitten", "guardian", "bell", "lantern", "fragile", "beam", "gate", "mouse"]);
+    "wind", "train", "flood", "kitten", "guardian", "bell", "lantern", "fragile", "beam", "gate", "mouse",
+    "valve", "melody", "chime"]);
   const usedTypes = new Set();
   for (const { index, title } of STAGES) {
     const stage = createStage(index);
@@ -126,6 +127,11 @@ test("campaign geometry and entity references are valid", () => {
       assert.ok(knownTypes.has(type), id);
       usedTypes.add(type);
       assert.ok(x >= 0 && x < end && y > 0 && y <= 600, id);
+      if (entity.drain) assert.ok(switches.has(entity.drain), id);
+      if (type === "chime") {
+        assert.ok(entities.some((item) => item.type === "melody" &&
+          item.id === entity.puzzle && item.sequence.includes(entity.note)), id);
+      }
       if (type === "basket" || type === "boat") {
         assert.ok(x - w / 2 > 0 && x + range + w / 2 < end, id);
       } else if (type === "fragile") {
@@ -175,6 +181,14 @@ for (const { index, title } of STAGES) {
           assert.ok(support(stage, entity.x, entity.y).some((surface) =>
             entity.x - 44 > surface.x && entity.x + 44 < surface.x + surface.w),
           `${entity.id}: space to pull rope`);
+        }
+        if (type === "melody") {
+          for (const note of new Set(entity.sequence)) {
+            const chimes = stage.entities.filter((item) =>
+              item.type === "chime" && item.puzzle === entity.id && item.note === note);
+            assert.equal(chimes.length, 1, `${entity.id}: bell ${note}`);
+            assert.ok(reachable(chimes[0]), chimes[0].id);
+          }
         }
         switches.add(controls);
         activated = true;
@@ -245,6 +259,20 @@ test("the live controller solves every required interaction and shelter", () => 
       if (entity.controls && ["bell", "lantern", "mouse"].includes(entity.type)) {
         adventure.update(createPlayer(entity.x, entity.y), { action: true }, FRAME);
         assert.ok(adventure.solved.has(entity.controls), `${title}: ${entity.controls}`);
+      }
+      if (entity.type === "valve") {
+        const player = createPlayer(entity.x, entity.y);
+        for (let frame = 0; frame < 60 && !adventure.solved.has(entity.controls); frame++) {
+          adventure.update(player, { interact: true }, FRAME);
+        }
+        assert.ok(adventure.solved.has(entity.controls), entity.id);
+      }
+      if (entity.type === "melody") {
+        for (const note of entity.sequence) {
+          const bell = stage.entities.find((item) => item.puzzle === entity.id && item.note === note);
+          assert.equal(adventure.update(createPlayer(bell.x, bell.y), { action: true }, FRAME).chime, note);
+        }
+        assert.ok(adventure.solved.has(entity.controls), entity.id);
       }
       if (entity.variant === "rain-shelter") {
         const player = createPlayer(entity.x + entity.w / 2, entity.y);

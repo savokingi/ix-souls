@@ -354,6 +354,278 @@ function lanternworks(c, view, p, depth, scroll, lift, salt, time) {
   }
 }
 
+function saltBasins(c, view, p, depth, scroll, lift, salt, time, ink) {
+  const y = 418 + (depth - 1) * 55 + lift;
+  const step = 245 + depth * 65;
+  const span = 25 + depth * 27;
+  const wash = c.createLinearGradient(0, y, 0, y + span + 19);
+  wash.addColorStop(0, mixColor(p.far, p.air, .39 - depth * .065));
+  wash.addColorStop(.37, mixColor(p.far, p.air, .26 - depth * .064));
+  wash.addColorStop(1, mixColor(p.far, p.near, .20 + depth * .12));
+  columns(view.w, scroll, step, depth * 127, salt + depth * 763, (x, r, i) => {
+    const bank = 26 + depth * 5 + r() * 18;
+    const offset = (i % 2 === 0 ? 1 : -1) * (31 + depth * 17);
+    const edge = x + step - 36 - r() * 32;
+    const waterline = y + span;
+    path(c, ink.shadow, x - 5, y + 3, edge + 4, y + 3,
+      edge + offset + 13, waterline + 13, x + offset - bank, waterline + 20);
+    path(c, wash, x, y, edge, y, edge + offset, waterline, x + offset - bank + 13, waterline);
+    stroke(c, ink.rim, depth === 1 ? 1 : 1.5, x, y, edge, y, edge + offset, waterline);
+    stroke(c, ink.face, depth + 1, x + offset - bank, waterline + 2, edge + offset, waterline + 2);
+
+    c.beginPath();
+    const left = Math.max(x, x + offset - bank + 13);
+    const right = Math.min(edge, edge + offset);
+    const length = right - left;
+    for (let n = 0; n < 9 + depth * 3; n++) {
+      const lineY = y + 4 + r() * (span - 8);
+      const lineX = left + length * (.12 + r() * .57) + Math.sin(time * .62 + r() * TAU) * 12;
+      c.moveTo(lineX, lineY);
+      c.lineTo(lineX + 8 + r() * length * .22, lineY);
+    }
+    c.strokeStyle = color(p.air, .23 - depth * .025);
+    c.lineWidth = depth === 1 ? .75 : 1.1;
+    c.stroke();
+  });
+}
+
+function saltGate(c, x, y, scale, ink, light) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  path(c, ink.shadow, -118, 0, 94, 0, 127, 21, -148, 21);
+  path(c, ink.face, -134, 20, 118, 20, 99, 43, -116, 43);
+  paint(c, ink.shadow, -89, -107, 12, 131);
+  paint(c, ink.shadow, 74, -107, 12, 131);
+  path(c, ink.face, -108, -106, 105, -106, 92, -92, -96, -92);
+  stroke(c, ink.rim, 1.7, -108, -106, 105, -106);
+  stroke(c, ink.face, 5, -81, -83, -35, -20, 74, -83);
+  paint(c, ink.shadow, -49, -30, 95, 31);
+  stroke(c, ink.rim, 1.6, -45, -27, 44, -27);
+  stroke(c, ink.shadow, 4, 12, -95, 12, -28);
+  dot(c, ink.shadow, 12, -71, 16);
+  dot(c, ink.rim, 12, -71, 12);
+  dot(c, ink.face, 12, -71, 9.5);
+  stroke(c, ink.rim, 1.5, 5, -67, 19, -75);
+  paint(c, ink.shadow, 83, -80, 14, 54);
+  c.beginPath();
+  for (let n = 0; n < 5; n++) {
+    c.moveTo(85, -74 + n * 9);
+    c.lineTo(n % 2 === 0 ? 93 : 89, -74 + n * 9);
+  }
+  c.strokeStyle = light;
+  c.lineWidth = 1.3;
+  c.stroke();
+  c.restore();
+}
+
+function saltworks(c, view, p, depth, scroll, lift, salt, time) {
+  const { w, h } = view;
+  const ink = grade(p, depth);
+  if (depth === 0) {
+    columns(w, scroll, 410, 145, salt + 631, (x, r) => {
+      const y = 266 + r() * 94 + lift;
+      const width = 187 + r() * 209;
+      path(c, color(p.air, .095), x - width * .20, y, x + width * .19, y - 9,
+        x + width * .71, y - 6, x + width, y + 3, x + width * .44, y + 7);
+    });
+    slope(c, w, h + 300, scroll, 428 + lift, 440, 83, 1.7,
+      mixColor(p.far, p.air, .61), ink.face);
+    const surface = 408 + lift;
+    const wash = c.createLinearGradient(0, surface, 0, surface + 265);
+    wash.addColorStop(0, mixColor(p.far, p.air, .49));
+    wash.addColorStop(.13, mixColor(p.far, p.air, .29));
+    wash.addColorStop(1, ink.shadow);
+    paint(c, wash, 0, surface, w, h + 350);
+    columns(w, scroll, 570, 120, salt + 211, (x, r) => {
+      const base = surface + 2;
+      const width = 32 + r() * 49;
+      const rise = 10 + r() * 22;
+      path(c, mixColor(p.far, p.air, .44), x - width, base, x - width * .38, base - rise,
+        x + width * .1, base - rise * 1.21, x + width, base);
+      path(c, mixColor(p.far, p.air, .58), x - width, base, x - width * .38, base - rise,
+        x + width * .1, base - rise * 1.21, x - width * .27, base);
+    });
+  } else if (depth < 4) {
+    saltBasins(c, view, p, depth, scroll, lift, salt, time, ink);
+    if (depth === 3) {
+      columns(w, scroll, 777, 405, salt + 427, (x, r) => {
+        saltGate(c, x + r() * 124, 538 + lift + r() * 27, .73 + r() * .29, ink, color(p.air, .52));
+      });
+    }
+  } else if (depth === 4) {
+    columns(w, scroll, 550, 76, salt + 672, (x, r) => {
+      const y = 665 + lift + r() * 37;
+      const width = 226 + r() * 160;
+      path(c, ink.shadow, x - 49, h + 250, x, y + 14, x + width * .31, y - 15,
+        x + width, y + 5, x + width + 109, h + 250);
+      path(c, ink.face, x - 19, y + 26, x + width * .31, y - 15,
+        x + width, y + 5, x + width + 22, y + 29, x + width * .30, y + 3);
+      stroke(c, ink.rim, 1.3, x + 7, y + 16, x + width * .31, y - 16, x + width - 49, y + 3);
+    });
+  } else {
+    columns(w, scroll, 389, 58, salt + 517, (x, r) => {
+      const y = h - 15 + lift * .16;
+      const width = 102 + r() * 104;
+      path(c, ink.shadow, x - 41, h + 24, x + 7, y - 4, x + width * .69, y - 15,
+        x + width, y + 3, x + width + 7, h + 24);
+      const crest = x + width * .62;
+      path(c, ink.face, crest - 26, y - 2, crest - 20, y - 22, crest - 13, y - 28,
+        crest - 6, y - 20, crest - 1, y - 37, crest + 5, y - 42, crest + 11, y - 33,
+        crest + 13, y - 19, crest + 24, y - 23, crest + 28, y - 17, crest + 22, y - 4);
+    });
+  }
+}
+
+function bronzeBell(c, y, size, angle, metal) {
+  c.save();
+  c.translate(0, y);
+  c.rotate(angle);
+  c.scale(size, size);
+  paint(c, metal.shadow, -2, 0, 4, 11);
+  c.beginPath();
+  c.moveTo(-23, 40);
+  c.bezierCurveTo(-13, 35, -16, 20, -9, 14);
+  c.quadraticCurveTo(0, 3, 10, 14);
+  c.bezierCurveTo(17, 20, 13, 32, 23, 40);
+  c.lineTo(23, 43);
+  c.quadraticCurveTo(0, 48, -23, 43);
+  c.closePath();
+  c.fillStyle = metal.face;
+  c.fill();
+  c.beginPath();
+  c.moveTo(-20, 39);
+  c.bezierCurveTo(-12, 32, -14, 19, -7, 14);
+  c.moveTo(-21, 40);
+  c.quadraticCurveTo(0, 43, 21, 40);
+  c.strokeStyle = metal.rim;
+  c.lineWidth = 1.2;
+  c.stroke();
+  stroke(c, metal.shadow, 2.5, 1, 45, 1, 50);
+  dot(c, metal.shadow, 1, 51, 2.7);
+  c.restore();
+}
+
+function bellTower(c, x, foot, scale, rise, roof, angle, ink, metal, detail) {
+  c.save();
+  c.translate(x, foot);
+  c.scale(scale, scale);
+  const top = -rise;
+  const opening = top + 39;
+  const sill = opening + 103;
+  c.beginPath();
+  c.moveTo(-54, 19);
+  c.lineTo(-54, top);
+  c.lineTo(51, top);
+  c.lineTo(56, 19);
+  c.closePath();
+  c.moveTo(-33, sill);
+  c.lineTo(-33, opening + 35);
+  c.bezierCurveTo(-33, opening + 19, -16, opening + 6, 0, opening);
+  c.bezierCurveTo(15, opening + 8, 31, opening + 22, 31, opening + 35);
+  c.lineTo(31, sill);
+  c.closePath();
+  c.fillStyle = ink.face;
+  c.fill("evenodd");
+  path(c, ink.shadow, 32, top, 53, top, 67, 19, 38, 19);
+  if (roof > 75) {
+    path(c, ink.shadow, -62, top + 4, -42, top - 4, -21, top - roof * .62, -17, top - roof * .81,
+      -6, top - roof * .81, -1, top - roof, 7, top - roof * .77, 18, top - roof * .65,
+      46, top - 4, 62, top + 3, 58, top + 11, -61, top + 11);
+    if (detail) {
+      stroke(c, ink.rim, 1.2, -60, top + 3, -41, top - 4, -21, top - roof * .62, -17, top - roof * .81);
+    }
+  } else {
+    path(c, ink.shadow, -60, top + 9, -60, top - 20, -43, top - 20, -43, top - 11,
+      -27, top - 11, -27, top - 20, -10, top - 20, -10, top - 11, 12, top - 11,
+      12, top - 20, 29, top - 20, 29, top - 11, 43, top - 11, 43, top - 20, 60, top - 20, 60, top + 9);
+    if (detail) paint(c, ink.rim, -61, top + 5, 121, 1.4);
+  }
+  paint(c, ink.shadow, -54, sill + 13, 106, 6);
+  paint(c, ink.rim, -57, sill + 11, 112, 2);
+  if (detail) {
+    c.beginPath();
+    c.moveTo(-35, sill);
+    c.lineTo(-35, opening + 35);
+    c.bezierCurveTo(-35, opening + 18, -17, opening + 5, 0, opening - 2);
+    c.strokeStyle = ink.rim;
+    c.lineWidth = 1.35;
+    c.stroke();
+    paint(c, ink.shadow, -31, opening + 29, 61, 4);
+    bronzeBell(c, opening + 32, 1.12, angle, metal);
+    arch(c, ink.shadow, -13, sill + 107, 17, 58);
+    if (rise > 300) arch(c, ink.shadow, -13, sill + 189, 17, 58);
+    c.beginPath();
+    for (let y = sill + 31; y < 0; y += 34) {
+      c.moveTo(-52, y);
+      c.lineTo(-39, y + 1);
+      c.moveTo(24, y + 16);
+      c.lineTo(55, y + 16);
+    }
+    c.strokeStyle = ink.shadow;
+    c.lineWidth = 1.3;
+    c.stroke();
+  } else if (rise > 300) {
+    paint(c, ink.shadow, -30, opening + 32, 60, 3);
+    bronzeBell(c, opening + 34, .84, angle, metal);
+  }
+  c.restore();
+}
+
+function belfry(c, view, p, depth, scroll, lift, salt, time) {
+  const { w, h } = view;
+  const ink = grade(p, depth);
+  if (depth === 0) {
+    slope(c, w, h + 300, scroll, 442 + lift, 318, 156, 2.5,
+      mixColor(p.far, p.air, .26), ink.face);
+  } else if (depth <= 3) {
+    const mist = depth === 1 ? .25 : 0;
+    const stone = depth === 1
+      ? { face: mixColor(p.far, p.air, mist), shadow: mixColor(p.far, p.air, .14), rim: ink.rim }
+      : ink;
+    const metal = {
+      face: mixColor(p.far, p.air, .32 + depth * .09),
+      shadow: ink.shadow,
+      rim: color(p.air, .50 + depth * .10),
+    };
+    const step = 379 + depth * 127;
+    columns(w, scroll, step, 117 + depth * 161, salt + depth * 857, (x, r, i) => {
+      const foot = 491 + depth * 36 + lift + r() * 39;
+      const center = x + r() * 97;
+      const rise = 334 + r() * 116;
+      const scale = .43 + depth * .17 + r() * .15;
+      const angle = Math.sin(time * .87 + r() * TAU) * .039;
+      if (i % 3 !== 0 && depth > 1) {
+        const side = i % 2 === 0 ? -1 : 1;
+        paint(c, stone.shadow, center - 37, foot - 58, side * 119, 90);
+        bellTower(c, center + side * 112, foot + 17, scale * .68, rise * .81, 33, 0, stone, metal, false);
+      }
+      bellTower(c, center, foot, scale, rise, 57 + r() * 54, angle, stone, metal, depth > 1);
+    });
+    slope(c, w, h + 300, scroll, 525 + depth * 51 + lift, 423, 35 + depth * 19, depth + .4,
+      stone.face, ink.shadow);
+  } else if (depth === 4) {
+    columns(w, scroll, 597, 31, salt + 660, (x, r) => {
+      const y = 684 + lift + r() * 41;
+      const height = 66 + r() * 49;
+      path(c, ink.shadow, x - 101, h + 290, x - 69, y + 2, x - 56, y + 2,
+        x - 56, y - height, x + 36, y - height, x + 36, y + 15,
+        x + 63, y + 51, x + 88, h + 290);
+      arch(c, ink.face, x - 36, y - 7, 41, 47);
+      stroke(c, ink.rim, 1.5, x - 57, y - height, x + 37, y - height);
+    });
+  } else {
+    columns(w, scroll, 611, 159, salt + 435, (x, r) => {
+      const y = h + lift * .16;
+      const span = 143 + r() * 197;
+      path(c, ink.shadow, x - 16, h + 36, x - 16, y - 34, x + 13, y - 34,
+        x + 13, y - 13, x + span - 16, y - 13, x + span - 16, y - 26,
+        x + span + 14, y - 26, x + span + 14, h + 36);
+      stroke(c, ink.face, 1.8, x - 16, y - 34, x + 13, y - 34);
+    });
+  }
+}
+
 export function drawAddedLocationLayer(c, view, p, region, depth, seed, reduced) {
   const distance = PARALLAX[depth];
   const scroll = view.camera.x * distance;
@@ -361,4 +633,6 @@ export function drawAddedLocationLayer(c, view, p, region, depth, seed, reduced)
   const time = reduced ? 0 : view.time;
   if (region === "mills") windmills(c, view, p, depth, scroll, lift, seed, time);
   if (region === "lanternworks") lanternworks(c, view, p, depth, scroll, lift, seed, time);
+  if (region === "saltworks") saltworks(c, view, p, depth, scroll, lift, seed, time);
+  if (region === "belfry") belfry(c, view, p, depth, scroll, lift, seed, time);
 }

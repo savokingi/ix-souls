@@ -1,9 +1,10 @@
-import {STAGES} from './campaign.js?v=0.6.4';
+import {STAGES} from './campaign.js?v=0.7.0';
 
 export const CAMPAIGN_STORAGE='ix-souls-campaign-v2';
 export const ROUTE_REVISION=2;
-export const ORDER_REVISION=1;
-const ORIGINAL_STAGE_COUNT=30;
+export const ORDER_REVISION=2;
+const originalOrder=Array.from({length:30},(_,index)=>index);
+const firstExpansionOrder=[...originalOrder.slice(0,28),30,31,32,33,28,29];
 const mapIndexById=new Map(STAGES.map(({id,index})=>[id,index]));
 
 export function emptyProgress(){return {version:2,routeRevision:ROUTE_REVISION,orderRevision:ORDER_REVISION,current:0,unlocked:0,levels:{}};}
@@ -12,9 +13,9 @@ export function readProgress(storage,count=STAGES.length){
     const data=JSON.parse(storage.getItem(CAMPAIGN_STORAGE));
     if(data?.version!==2)return emptyProgress();
     const progress=emptyProgress();
-    const oldOrder=data.orderRevision!==ORDER_REVISION;
-    const savedCount=oldOrder?Math.min(count,ORIGINAL_STAGE_COUNT):count;
-    const mapIndex=i=>oldOrder&&count===STAGES.length?(mapIndexById.get(i)??i):i;
+    const savedOrder=data.orderRevision===ORDER_REVISION?null:data.orderRevision===1?firstExpansionOrder:originalOrder;
+    const savedCount=Math.min(count,savedOrder?.length??count);
+    const mapIndex=i=>savedOrder&&count===STAGES.length?mapIndexById.get(savedOrder[i])??i:i;
     const savedUnlocked=Number.isInteger(data.unlocked)?Math.max(0,Math.min(savedCount-1,data.unlocked)):0;
     const savedCurrent=Number.isInteger(data.current)?Math.max(0,Math.min(savedUnlocked,data.current)):0;
     progress.unlocked=mapIndex(savedUnlocked);

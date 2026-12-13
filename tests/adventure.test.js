@@ -234,6 +234,126 @@ test("train and tide telegraph danger before recovering or resetting the player"
   assert.ok(flood.advance(0.8, {}, false).some(({ reset }) => reset));
 });
 
+test("the valve needs a continuous grounded hold and permanently drains the flooded passage", () => {
+  const entities = [
+    { type: "valve", id: "wheel", x: 210, y: 520, controls: "drained" },
+    { type: "flood", id: "water", x: 300, y: 460, w: 240, h: 144, period: 8, drain: "drained" },
+    { type: "gate", id: "grate", x: 570, y: 520, requires: "drained" },
+  ];
+  const { player, adventure, advance } = simulation(stage(entities, undefined, "drained"), 210);
+  const [valve, flood] = adventure.entities;
+  assert.match(adventure.activePrompt(player), /Удерживай E/);
+  const hold = () => advance(0.42, { interact: true, action: true }, false);
+  assert.ok(!hold().some(({ meowed, interacted }) => meowed || interacted));
+  assert.ok(valve.progress > 0.5 && valve.progress < 1);
+  advance(dt, {}, false);
+  assert.equal(valve.progress, 0);
+  hold();
+  player.x = 130;
+  hold();
+  assert.equal(valve.progress, 0);
+  player.x = 210;
+  player.y = 487;
+  hold();
+  assert.equal(valve.progress, 0);
+  player.y = 520;
+  player.grounded = false;
+  hold();
+  assert.equal(valve.progress, 0);
+  player.grounded = true;
+  adventure.time = 3.2;
+  hold();
+  assert.ok(flood.active);
+  assert.ok(!adventure.isOpen("drained"));
+  const waterAtHighTide = flood.waterY;
+  const drained = hold().filter(({ interacted }) => interacted);
+  assert.equal(drained.length, 1);
+  assert.match(drained[0].notice, /Водосброс открыт/);
+  assert.ok(valve.active);
+  assert.equal(valve.progress, 1);
+  assert.ok(flood.drained);
+  assert.ok(flood.waterY > waterAtHighTide);
+  assert.equal(flood.active, false);
+  player.x = 430;
+  assert.ok(!advance(9, {}, false).some(({ reset }) => reset));
+  assert.equal(flood.alert, 0);
+  assert.ok(flood.waterY >= flood.y + flood.h);
+  assert.equal(adventure.snapshot().entities[1].drained, true);
+  adventure.reset();
+  assert.equal(valve.progress, 1);
+  assert.ok(adventure.isOpen("drained"));
+  const restored = new Adventure(stage(entities, undefined, "drained"), adventure.serialize());
+  assert.ok(restored.isOpen("drained"));
+  assert.equal(restored.entities[0].progress, 1);
+  assert.equal(restored.entities[1].drained, true);
+  assert.ok(restored.entities[1].waterY >= flood.waterY);
+});
+
+test("each melody tracks its own notes, restarts on a mismatch and remembers completion", () => {
+  const sequence = Object.freeze([2, 1, 3]);
+  const entities = [
+    { type: "melody", id: "score", x: 100, y: 520, sequence, controls: "song" },
+    { type: "chime", id: "low", x: 210, y: 520, puzzle: "score", note: 1 },
+    { type: "chime", id: "middle", x: 310, y: 520, puzzle: "score", note: 2 },
+    { type: "chime", id: "high", x: 410, y: 520, puzzle: "score", note: 3 },
+    { type: "melody", id: "other", x: 560, y: 520, sequence: [3, 3], controls: "echo" },
+    { type: "chime", id: "echo-high", x: 660, y: 520, puzzle: "other", note: 3 },
+  ];
+  const { player, adventure, advance } = simulation(stage(entities, undefined, ["song", "echo"]), 100);
+  const [score, , middle, , other] = adventure.entities;
+  const ring = (x, y = 520) => {
+    player.x = x;
+    player.y = y;
+    return advance(dt, { action: true, interact: true }, false)[0];
+  };
+  assert.match(adventure.activePrompt(player), /2 → 1 → 3/);
+  assert.equal(ring(310, 480).chime, undefined);
+  player.grounded = false;
+  assert.equal(ring(310).chime, undefined);
+  player.grounded = true;
+  assert.match(adventure.activePrompt(player), /колокол 2/);
+  assert.equal(ring(660).chime, 3);
+  assert.equal(other.progress, 1);
+  assert.equal(ring(210).chime, 1);
+  assert.equal(score.progress, 0);
+  assert.ok(!adventure.isOpen("song"));
+  assert.equal(ring(310).chime, 2);
+  const snapshot = adventure.snapshot();
+  assert.equal(snapshot.entities[0].progress, 1);
+  assert.equal(snapshot.entities[2].active, true);
+  assert.equal(snapshot.entities[2].rungAt, snapshot.time);
+  assert.equal(ring(310).chime, 2);
+  assert.equal(score.progress, 1);
+  advance(0.5, {}, false);
+  assert.equal(middle.active, false);
+  ring(210);
+  assert.equal(score.progress, 2);
+  ring(210);
+  assert.equal(score.progress, 0);
+  assert.equal(other.progress, 1);
+  assert.equal(ring(660).interacted, true);
+  assert.ok(adventure.isOpen("echo"));
+  ring(310);
+  ring(210);
+  const finalNote = ring(410);
+  assert.equal(finalNote.chime, 3);
+  assert.equal(finalNote.interacted, true);
+  assert.ok(finalNote.notice);
+  assert.equal(score.progress, 3);
+  assert.deepEqual(adventure.serialize().switches, ["echo", "song"]);
+  assert.equal(entities[0].progress, undefined);
+  assert.deepEqual(sequence, [2, 1, 3]);
+  adventure.reset();
+  assert.equal(score.progress, 3);
+  assert.equal(middle.rungAt, null);
+  const restored = new Adventure(stage(entities), adventure.serialize());
+  assert.ok(restored.isOpen(["song", "echo"]));
+  assert.equal(restored.entities[0].progress, 3);
+  assert.equal(restored.entities[4].progress, 2);
+  assert.ok(restored.entities[2].active);
+  assert.equal(restored.entities[2].rungAt, null);
+});
+
 test("a fragile board shakes, loses physical collision and recovers after a fall or wait", () => {
   const level = stage([{ id: "glass", type: "fragile", x: 161, y: 520, platformId: 2, duration: 0.7 }],
     [ground(0, 160), ground(160, 320, 520, 2), ground(480, 420, 520, 3)]);

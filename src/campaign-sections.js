@@ -275,7 +275,7 @@ export function extendStage(stage, index, material, route = passages[index]) {
   const kitten = stage.entities.find(({ type }) => type === "kitten");
   let edge = finalBank.x + finalBank.w;
 
-  for (const [chapter, [specs, overlook]] of route.entries()) {
+  for (const [chapter, [specs, overlook, checkpointOffset = 92]] of route.entries()) {
     const landings = specs.map(([gap, w, y, feature]) => {
       const x = edge + gap;
       edge = x + w;
@@ -286,7 +286,7 @@ export function extendStage(stage, index, material, route = passages[index]) {
       return platform;
     });
     const first = landings[0];
-    stage.checkpoints.push({ x: first.x + 92, y: first.y });
+    stage.checkpoints.push({ x: first.x + checkpointOffset, y: first.y });
     for (const [slot, [, , , feature]] of specs.entries()) {
       if (feature) addFeature(stage, landings, slot, feature, `passage-${chapter + 1}-${slot + 1}`, kitten);
     }

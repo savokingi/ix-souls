@@ -2,7 +2,7 @@ import { clamp, smooth, random, mixColor } from "./math.js";
 import { CHAPTERS, regionWeights, regionAt, scenerySpans, REGIONS } from "./level.js";
 import { EnvironmentRenderer } from "./environment.js?v=0.6.2";
 import { MaterialTextures } from "./textures.js";
-import { blendLocationPalettes, locationPalette } from "./scenery-palette.js?v=0.6.3";
+import { blendLocationPalettes, locationPalette } from "./scenery-palette.js?v=0.7.0";
 import {
   drawAqueduct, drawForestLayer, drawForestWatcher, drawLowFog, drawSceneText, drawSky,
 } from "./campaign-scenery.js?v=0.6.9";

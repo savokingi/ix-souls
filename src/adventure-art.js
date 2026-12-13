@@ -193,6 +193,94 @@ function lamp(c, e, lit, t, m) {
   c.restore();
 }
 
+function valve(c, e, m) {
+  const y = -42;
+  const radius = 23;
+  stroke(c, m.ink, 13, () => {
+    c.moveTo(-31, -2); c.lineTo(17, -2);
+    c.quadraticCurveTo(29, -2, 29, -14); c.lineTo(29, y + 7);
+    c.quadraticCurveTo(29, y, 21, y); c.lineTo(0, y);
+  });
+  stroke(c, m.rim, 2, () => {
+    c.moveTo(-28, -6); c.lineTo(16, -6);
+    c.quadraticCurveTo(25, -6, 25, -15); c.lineTo(25, y + 6);
+  });
+  plank(c, m, -13, -9, 26, 10, m.stone);
+  c.fillStyle = m.stone;
+  c.fillRect(-6, y, 12, 34);
+  const lit = e.active ? m.gold : m.rim;
+  ellipse(c, 0, y, radius + 2, radius + 2, m.woodDark);
+  stroke(c, m.wood, 3.5, () => c.arc(0, y, radius - 4, 0, Math.PI * 2));
+  c.save();
+  c.translate(0, y);
+  c.rotate((e.progress ?? 0) * Math.PI * 1.5);
+  for (let i = 0; i < 4; i++) {
+    stroke(c, i === 0 ? lit : m.rim, 2.8, () => { c.moveTo(4, 0); c.lineTo(radius, 0); });
+    ellipse(c, radius, 0, 3.5, 3, lit);
+    c.rotate(Math.PI / 2);
+  }
+  ellipse(c, 0, 0, 5, 5, lit);
+  c.restore();
+  if (e.progress > 0) {
+    stroke(c, m.gold, 1.7, () => c.arc(0, y, radius + 1, -Math.PI / 2, (e.progress * 2 - 0.5) * Math.PI));
+  }
+}
+
+function engraving(c, text, x, y, color) {
+  c.font = "600 16px Georgia, serif";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = color;
+  c.fillText(text, x, y);
+}
+
+function melodyPlaque(c, e, m) {
+  const width = e.sequence.length * 22 + 22;
+  c.fillStyle = m.woodDark;
+  c.fillRect(-4, -61, 8, 61);
+  plank(c, m, -width / 2, -69, width, 34, m.wood);
+  bolts(c, m, -width / 2 + 5, -63, width - 10);
+  for (const [i, note] of e.sequence.entries()) {
+    const x = (i - (e.sequence.length - 1) / 2) * 22;
+    const done = i < e.progress;
+    if (done) ellipse(c, x, -51, 9.5, 10, m.glow);
+    engraving(c, note, x, -51, done ? m.gold : rgb(m.mist));
+    if (i < e.sequence.length - 1) ellipse(c, x + 11, -51, 1.2, 1.2, m.rim);
+  }
+}
+
+function chime(c, e, t, m, reducedMotion) {
+  const y = -103;
+  stroke(c, m.woodDark, 8, () => {
+    c.moveTo(-34, 0); c.lineTo(-34, y + 12);
+    c.quadraticCurveTo(-34, y - 11, -12, y - 11); c.lineTo(10, y - 11);
+  });
+  stroke(c, m.rim, 1.4, () => { c.moveTo(-31, -5); c.lineTo(-31, y + 10); });
+  plank(c, m, -45, -8, 21, 9, m.stone);
+  const age = t - (e.rungAt ?? -Infinity);
+  const ringing = age >= 0 && age < 1;
+  const s = 1.05 - (e.note - 1) * 0.13;
+  c.save();
+  c.translate(0, y - 11);
+  if (ringing && !reducedMotion) c.rotate(Math.sin(age * 19) * (1 - age) * 0.34);
+  c.scale(s, s);
+  if (ringing) pool(c, 0, 26, 39, rgba(m.warmth, (1 - age) * 0.26));
+  stroke(c, m.rim, 2.2, () => { c.moveTo(0, 0); c.lineTo(0, 16); });
+  shape(c, m.wood, () => {
+    c.moveTo(-10, 17); c.quadraticCurveTo(0, 10, 10, 17);
+    c.bezierCurveTo(14, 24, 11, 33, 23, 42); c.quadraticCurveTo(0, 49, -23, 42);
+    c.bezierCurveTo(-11, 33, -14, 24, -10, 17);
+  });
+  stroke(c, e.active ? m.gold : m.rim, 2, () => {
+    c.moveTo(-20, 42); c.quadraticCurveTo(0, 46, 20, 42);
+    c.moveTo(-7, 18); c.quadraticCurveTo(-12, 31, -15, 36);
+  });
+  ellipse(c, 0, 47, 3.7, 4.2, e.active ? m.gold : m.rim);
+  c.restore();
+  plank(c, m, -11, -41, 22, 23, m.woodDark);
+  engraving(c, e.note, 0, -29, e.active ? m.gold : rgb(m.mist));
+}
+
 function cover(c, e, region, m) {
   const h = e.h ?? 64;
   if (["city", "bridge", "station", "observatory", "home"].includes(region) && e.variant !== "grass") {
@@ -731,7 +819,7 @@ export function drawAdventureBackground(c, view, state, p = defaultPalette, redu
   c.restore();
 }
 
-export function drawAdventure(c, view, state, p = defaultPalette) {
+export function drawAdventure(c, view, state, p = defaultPalette, reducedMotion = false) {
   const m = materials(p);
   const nearby = state.player && state.adventure?.nearby(state.player);
   forVisible(c, view, state, (e, t, adventure) => {
@@ -743,6 +831,9 @@ export function drawAdventure(c, view, state, p = defaultPalette) {
       case "crate": crate(c, e, m); break;
       case "plate": plate(c, e, m); break;
       case "rope": rope(c, e, adventure, m); break;
+      case "valve": valve(c, e, m); break;
+      case "melody": melodyPlaque(c, e, m); break;
+      case "chime": chime(c, e, t, m, reducedMotion); break;
       case "bell":
       case "lantern": lamp(c, e, adventure.switches.has(e.controls ?? e.switch ?? e.id), t, m); break;
       case "basket": basket(c, e, t, m); break;
